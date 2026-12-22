@@ -1,0 +1,47 @@
+# Lean settings for a 1 x D4ds_v4 apps node. No persistent disks: the cluster is
+# rebuilt each session, so metrics live 2 days at most and cost nothing to store.
+crds:
+  enabled: true
+
+# Managed AKS control plane: these components are not scrapeable
+kubeControllerManager: { enabled: false }
+kubeScheduler: { enabled: false }
+kubeEtcd: { enabled: false }
+kubeProxy: { enabled: false }
+
+prometheusOperator:
+  nodeSelector: { workload: apps }
+
+kube-state-metrics:
+  nodeSelector: { workload: apps }
+
+prometheus:
+  prometheusSpec:
+    retention: 2d
+    nodeSelector: { workload: apps }
+    # pick up ServiceMonitors / PodMonitors / rules from every namespace and chart
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    resources:
+      requests: { cpu: 200m, memory: 512Mi }
+      limits: { memory: 1536Mi }
+
+alertmanager:
+  alertmanagerSpec:
+    nodeSelector: { workload: apps }
+    resources:
+      requests: { cpu: 20m, memory: 64Mi }
+      limits: { memory: 128Mi }
+
+grafana:
+  nodeSelector: { workload: apps }
+  resources:
+    requests: { cpu: 50m, memory: 192Mi }
+    limits: { memory: 384Mi }
+  additionalDataSources:
+    - name: Loki
+      type: loki
+      uid: loki
+      access: proxy
+      url: http://loki-gateway.observability.svc.cluster.local
