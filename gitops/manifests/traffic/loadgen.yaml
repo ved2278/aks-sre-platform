@@ -23,7 +23,7 @@ spec:
       labels: { app: loadgen }
       annotations:
         # bump to restart pods when the ConfigMap changes
-        config-version: "1"
+        config-version: "fix-1"
     spec:
       nodeSelector: { workload: apps }
       securityContext:
