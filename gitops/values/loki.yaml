@@ -25,6 +25,14 @@ singleBinary:
   replicas: 1
   persistence:
     enabled: false
+  # writable scratch space for chunks/index (lost when the pod restarts; fine for a demo)
+  extraVolumes:
+    - name: loki-data
+      emptyDir:
+        sizeLimit: 5Gi
+  extraVolumeMounts:
+    - name: loki-data
+      mountPath: /var/loki
   nodeSelector: { workload: apps }
   resources:
     requests: { cpu: 100m, memory: 256Mi }
