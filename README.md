@@ -1,1 +1,138 @@
 # aks-sre-platform
+
+A production-style SRE platform on **Azure Kubernetes Service**, built and operated end to end by one engineer on a ₹18,000 free-trial budget.
+Everything is code: the cluster comes up with one command, every change goes through Git, reliability is measured with **SLOs and error budgets**, and the whole thing is destroyed after each session so it costs **₹0 when idle**.
+
+> **Status (Dec 2026):** foundation, GitOps, observability and SLO alerting are done and demonstrated in a real incident ([postmortem](docs/postmortems/2026-12-22-podinfo-error-budget-burn.md)).
+> Next: secure CI/CD, canary releases, chaos testing, cost visibility, and an AI incident agent ([roadmap](#roadmap)).
+
+---
+
+## What it shows
+
+| Area | How |
+|---|---|
+| **Infrastructure as Code** | Terraform with remote state in Azure Storage (Entra ID auth, versioning, soft delete, delete lock). Split into a free **persistent** layer and a destroy-every-session **ephemeral** layer. |
+| **Secure AKS** | Free tier, Azure CNI Overlay + **Cilium**, **Entra ID + Azure RBAC** sign-in, local accounts disabled, Workload Identity + OIDC, ephemeral OS disks, system pool isolated with `CriticalAddonsOnly`. |
+| **GitOps** | **Argo CD** app-of-apps. Nothing is `kubectl apply`'d by hand; every change, including breaking and fixing production, is a commit. |
+| **Observability** | Prometheus, Alertmanager, Grafana, **Loki** and **Grafana Alloy** (logs), all deployed by Argo CD with pinned chart versions. |
+| **SLOs** | Availability **99.5%** and latency **99% < 250 ms** for the demo service, with **multi-window, multi-burn-rate alerts** (Google SRE Workbook). Rules checked with `promtool`. |
+| **Incident practice** | Fault injection through Git, alert → runbook → `git revert`, and a blameless postmortem. |
+| **Cost control** | ~₹37/hour while running, ₹0 when off. Monthly Azure budget with alerts at 50/80/100% and forecast. |
+
+## Architecture
+
+```mermaid
+flowchart LR
+  dev["Engineer<br/>(Cloud Shell)"] -- "git push" --> gh["GitHub<br/>ved2278/aks-sre-platform"]
+  dev -- "scripts/up.sh · down.sh" --> tf["Terraform"]
+  tf -- "state (Entra ID auth)" --> st[("Azure Storage<br/>tfstate")]
+  tf --> pers["Persistent layer (₹0)<br/>VNet · subnet · identity"]
+  tf --> aks["AKS 'aks-sre' (ephemeral)<br/>system: 1× D2ds_v4<br/>apps: 1× D4ds_v4"]
+  pers --- aks
+  gh -- "pull" --> argo
+
+  subgraph aks_in["Inside AKS"]
+    argo["Argo CD<br/>app-of-apps"] --> obs["observability<br/>Prometheus · Alertmanager<br/>Grafana · Loki · Alloy"]
+    argo --> demo["demo<br/>podinfo ×2 · loadgen"]
+    argo --> slo["SLO rules +<br/>dashboard"]
+    demo -- "metrics" --> obs
+    demo -- "logs" --> obs
+  end
+```
+
+## SLOs
+
+| SLO | Objective | Error budget (30 days) | Indicator |
+|---|---|---|---|
+| Availability | 99.5% of requests are non-5xx | 0.5% of requests | `http_requests_total` by status |
+| Latency | 99% of requests finish in < 250 ms | 1% of requests | `http_request_duration_seconds` histogram |
+
+| Alert | Fires when | Severity |
+|---|---|---|
+| `PodinfoAvailabilityBudgetFastBurn` | 1h **and** 5m error ratio > 14.4× budget (2% of the monthly budget in 1 hour) | page |
+| `PodinfoAvailabilityBudgetMediumBurn` | 6h **and** 30m > 6× budget | page |
+| `PodinfoAvailabilityBudgetSlowBurn` | 1d **and** 2h > 3× budget | ticket |
+| `PodinfoLatencyBudgetFastBurn` | 1h **and** 5m slow ratio > 14.4× budget | page |
+
+Rules: [`gitops/manifests/slo/podinfo-slo-rules.yaml`](gitops/manifests/slo/podinfo-slo-rules.yaml) · Runbook: [`docs/runbooks/podinfo-availability.md`](docs/runbooks/podinfo-availability.md)
+
+## Incident demo (22 Dec 2026)
+
+10% errors were injected **through a Git commit**; the fast-burn alert fired; the fault was removed with **`git revert`**.
+
+| Before | During | After |
+|---|---|---|
+| ![before](docs/images/slo-before.png) | ![during](docs/images/slo-during.png) | ![after](docs/images/slo-after.png) |
+
+Measured during the incident: availability (1h) **91.378%** against a 99.5% objective, burn rate **17.24×** against a 14.4× page threshold, latency SLO unaffected (100% < 250 ms).
+Full write-up: [postmortem](docs/postmortems/2026-12-22-podinfo-error-budget-burn.md).
+
+## Cost
+
+Central India, pay-as-you-go Linux prices (Azure Retail Prices API, Dec 2026):
+
+| Item | While running | When destroyed |
+|---|---|---|
+| AKS control plane (Free tier) | ₹0 | ₹0 |
+| System node, Standard_D2ds_v4 | ₹11.33/h | ₹0 |
+| Apps node, Standard_D4ds_v4 | ₹22.67/h | ₹0 |
+| Load balancer + outbound public IP | ≈ ₹3/h | ₹0 |
+| OS disks (ephemeral, on the VM's local disk) | ₹0 | ₹0 |
+| VNet, subnet, managed identity | ₹0 | ₹0 |
+| Terraform state + Cloud Shell file share | a few ₹ per month | a few ₹ per month |
+| **Total** | **≈ ₹37/hour** | **≈ ₹0** |
+
+Deliberately avoided: ACR (₹460+/month idle, images go to GHCR instead), Log Analytics (₹299/GB, replaced by in-cluster Prometheus/Loki), persistent disks for metrics/logs.
+
+## Run it
+
+Prerequisites: an Azure subscription, Azure Cloud Shell (has Terraform, kubectl, Helm, kubelogin), the state storage account from [`infra/terraform/persistent/versions.tf`](infra/terraform/persistent/versions.tf).
+
+```bash
+# once: persistent layer (free)
+source scripts/env.sh
+terraform -chdir=infra/terraform/persistent init && terraform -chdir=infra/terraform/persistent apply
+
+# every session
+./scripts/up.sh                 # AKS + Argo CD + all apps (~12 min)
+./scripts/grafana.sh <your-ip>  # temporary Grafana address, reachable only from your IP
+./scripts/grafana.sh off
+./scripts/down.sh               # destroy the cluster; billing stops
+```
+
+## Repository layout
+
+```
+infra/terraform/persistent   VNet, subnet, control-plane identity (kept)
+infra/terraform/ephemeral    AKS cluster + node pools (created/destroyed per session)
+gitops/root-app.yaml         Argo CD app-of-apps entry point
+gitops/apps/                 One Argo CD Application per component
+gitops/values/               Helm values (Prometheus stack, Loki, Alloy)
+gitops/manifests/            SLO rules, Grafana dashboard, synthetic traffic
+docs/runbooks/               Alert runbooks
+docs/postmortems/            Incident write-ups
+scripts/                     up / down / env / grafana / aks-token
+```
+
+## Problems solved along the way
+
+- **Loki CrashLoopBackOff**: with persistence disabled, the chart mounted no writable data path and Loki exited on start. Fixed by an `emptyDir` at `/var/loki`, shipped as a Git commit and rolled out by Argo CD.
+- **Cloud Shell token timeouts** for the AKS sign-in audience: added `scripts/aks-token.sh` (retry before kubectl) to `up.sh`.
+- **Grafana behind Cloud Shell Web preview** breaks on redirects: replaced with `scripts/grafana.sh`, a temporary LoadBalancer restricted to one source IP.
+- **Quota**: the trial subscription has 0 vCPU quota for Dv5/Dsv5 and ARM families; chose Dv4 sizes at the same price.
+
+## Roadmap
+
+- [x] Terraform foundation, remote state, one-command lifecycle
+- [x] Argo CD GitOps, observability stack
+- [x] SLOs, burn-rate alerts, dashboard, runbook, incident + postmortem
+- [ ] Alertmanager notification route (email/Teams) — action item from the postmortem
+- [ ] CI/CD: GitHub Actions with OIDC, Trivy scanning, cosign signing, Kyverno admission policy
+- [ ] Argo Rollouts canary with SLO-based automatic rollback
+- [ ] Chaos Mesh experiments, Velero backup/restore, k6 load tests
+- [ ] OpenCost per-namespace cost dashboard
+- [ ] AI incident agent: reads alerts, logs and metrics read-only, proposes fixes as GitOps pull requests for human approval
+
+---
+Built by **Ved Prakash** · [GitHub](https://github.com/ved2278) · [Portfolio](https://ved2278.github.io/ved-portfolio) · [LinkedIn](https://linkedin.com/in/ved2278)
