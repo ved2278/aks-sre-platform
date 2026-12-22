@@ -1,0 +1,89 @@
+# SLOs for the podinfo service (namespace demo), 30-day objective window.
+#   Availability: 99.5% of requests return non-5xx   -> error budget 0.5%
+#   Latency:      99%   of requests finish < 250 ms  -> error budget 1%
+# Alerts use multi-window, multi-burn-rate thresholds (Google SRE Workbook, ch. 5).
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: podinfo-slo
+  labels:
+    app.kubernetes.io/part-of: aks-sre-platform
+spec:
+  groups:
+    - name: podinfo-slo.availability.recording
+      interval: 30s
+      rules:
+        - record: slo:podinfo_errors:ratio_rate5m
+          expr: (sum(rate(http_requests_total{namespace="demo",status=~"5.."}[5m])) or vector(0)) / sum(rate(http_requests_total{namespace="demo"}[5m]))
+        - record: slo:podinfo_errors:ratio_rate30m
+          expr: (sum(rate(http_requests_total{namespace="demo",status=~"5.."}[30m])) or vector(0)) / sum(rate(http_requests_total{namespace="demo"}[30m]))
+        - record: slo:podinfo_errors:ratio_rate1h
+          expr: (sum(rate(http_requests_total{namespace="demo",status=~"5.."}[1h])) or vector(0)) / sum(rate(http_requests_total{namespace="demo"}[1h]))
+        - record: slo:podinfo_errors:ratio_rate2h
+          expr: (sum(rate(http_requests_total{namespace="demo",status=~"5.."}[2h])) or vector(0)) / sum(rate(http_requests_total{namespace="demo"}[2h]))
+        - record: slo:podinfo_errors:ratio_rate6h
+          expr: (sum(rate(http_requests_total{namespace="demo",status=~"5.."}[6h])) or vector(0)) / sum(rate(http_requests_total{namespace="demo"}[6h]))
+        - record: slo:podinfo_errors:ratio_rate1d
+          expr: (sum(rate(http_requests_total{namespace="demo",status=~"5.."}[1d])) or vector(0)) / sum(rate(http_requests_total{namespace="demo"}[1d]))
+        - record: slo:podinfo_errors:ratio_rate3d
+          expr: (sum(rate(http_requests_total{namespace="demo",status=~"5.."}[3d])) or vector(0)) / sum(rate(http_requests_total{namespace="demo"}[3d]))
+
+    - name: podinfo-slo.latency.recording
+      interval: 30s
+      rules:
+        - record: slo:podinfo_slow:ratio_rate5m
+          expr: 1 - (sum(rate(http_request_duration_seconds_bucket{namespace="demo",le="0.25"}[5m])) / sum(rate(http_request_duration_seconds_count{namespace="demo"}[5m])))
+        - record: slo:podinfo_slow:ratio_rate30m
+          expr: 1 - (sum(rate(http_request_duration_seconds_bucket{namespace="demo",le="0.25"}[30m])) / sum(rate(http_request_duration_seconds_count{namespace="demo"}[30m])))
+        - record: slo:podinfo_slow:ratio_rate1h
+          expr: 1 - (sum(rate(http_request_duration_seconds_bucket{namespace="demo",le="0.25"}[1h])) / sum(rate(http_request_duration_seconds_count{namespace="demo"}[1h])))
+        - record: slo:podinfo_slow:ratio_rate6h
+          expr: 1 - (sum(rate(http_request_duration_seconds_bucket{namespace="demo",le="0.25"}[6h])) / sum(rate(http_request_duration_seconds_count{namespace="demo"}[6h])))
+
+    - name: podinfo-slo.alerts
+      rules:
+        # Fast burn: 2% of the 30-day budget gone in 1 hour -> page
+        - alert: PodinfoAvailabilityBudgetFastBurn
+          expr: |
+            slo:podinfo_errors:ratio_rate1h > (14.4 * 0.005)
+            and
+            slo:podinfo_errors:ratio_rate5m > (14.4 * 0.005)
+          for: 2m
+          labels: { severity: critical, slo: podinfo-availability }
+          annotations:
+            summary: "podinfo is burning its availability error budget 14x too fast"
+            description: "5xx ratio {{ $value | humanizePercentage }} over 1h (SLO 99.5%). At this rate the 30-day budget is gone in ~2 days."
+            runbook_url: https://github.com/ved2278/aks-sre-platform/blob/main/docs/runbooks/podinfo-availability.md
+        # Medium burn: 5% of budget in 6 hours -> page
+        - alert: PodinfoAvailabilityBudgetMediumBurn
+          expr: |
+            slo:podinfo_errors:ratio_rate6h > (6 * 0.005)
+            and
+            slo:podinfo_errors:ratio_rate30m > (6 * 0.005)
+          for: 15m
+          labels: { severity: critical, slo: podinfo-availability }
+          annotations:
+            summary: "podinfo availability budget burning 6x too fast"
+            runbook_url: https://github.com/ved2278/aks-sre-platform/blob/main/docs/runbooks/podinfo-availability.md
+        # Slow burn: 10% of budget in 3 days -> ticket
+        - alert: PodinfoAvailabilityBudgetSlowBurn
+          expr: |
+            slo:podinfo_errors:ratio_rate1d > (3 * 0.005)
+            and
+            slo:podinfo_errors:ratio_rate2h > (3 * 0.005)
+          for: 1h
+          labels: { severity: warning, slo: podinfo-availability }
+          annotations:
+            summary: "podinfo availability budget burning 3x too fast (ticket)"
+            runbook_url: https://github.com/ved2278/aks-sre-platform/blob/main/docs/runbooks/podinfo-availability.md
+        # Latency fast burn (budget 1%)
+        - alert: PodinfoLatencyBudgetFastBurn
+          expr: |
+            slo:podinfo_slow:ratio_rate1h > (14.4 * 0.01)
+            and
+            slo:podinfo_slow:ratio_rate5m > (14.4 * 0.01)
+          for: 2m
+          labels: { severity: critical, slo: podinfo-latency }
+          annotations:
+            summary: "podinfo requests slower than 250ms are burning the latency budget 14x too fast"
+            runbook_url: https://github.com/ved2278/aks-sre-platform/blob/main/docs/runbooks/podinfo-availability.md

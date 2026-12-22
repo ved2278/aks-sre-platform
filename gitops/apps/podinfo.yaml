@@ -14,6 +14,12 @@ spec:
         replicaCount: 2
         nodeSelector:
           workload: apps
+        resources:
+          requests: { cpu: 25m, memory: 32Mi }
+          limits: { memory: 128Mi }
+        serviceMonitor:
+          enabled: true
+          interval: 15s
   destination:
     server: https://kubernetes.default.svc
     namespace: demo

@@ -1,0 +1,57 @@
+# Synthetic users for podinfo. Change ERROR_PERCENT / SLOW_PERCENT in Git,
+# push, and Argo CD rolls it out: this is how SLO alerts are demonstrated.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: loadgen-config
+data:
+  ERROR_PERCENT: "0"    # % of requests sent to /status/500 (forces 5xx)
+  SLOW_PERCENT: "0"     # % of requests sent to /delay/1 (1-second responses)
+  REQUESTS_PER_SEC: "5"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: loadgen
+  labels: { app: loadgen }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: loadgen }
+  template:
+    metadata:
+      labels: { app: loadgen }
+      annotations:
+        # bump to restart pods when the ConfigMap changes
+        config-version: "1"
+    spec:
+      nodeSelector: { workload: apps }
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+      containers:
+        - name: loadgen
+          image: curlimages/curl:8.11.1
+          envFrom:
+            - configMapRef: { name: loadgen-config }
+          resources:
+            requests: { cpu: 20m, memory: 16Mi }
+            limits: { memory: 64Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              BASE=http://podinfo.demo.svc.cluster.local:9898
+              SLEEP=$(awk "BEGIN{print 1/${REQUESTS_PER_SEC}}")
+              echo "loadgen: ${REQUESTS_PER_SEC} rps, errors ${ERROR_PERCENT}%, slow ${SLOW_PERCENT}%"
+              while true; do
+                n=$(( $(od -An -N1 -tu1 /dev/urandom) * 100 / 256 ))
+                if [ "$n" -lt "$ERROR_PERCENT" ]; then p=/status/500
+                elif [ "$n" -lt $(( ERROR_PERCENT + SLOW_PERCENT )) ]; then p=/delay/1
+                else p=/; fi
+                curl -s -o /dev/null -m 3 "$BASE$p" &
+                sleep "$SLEEP"
+              done
