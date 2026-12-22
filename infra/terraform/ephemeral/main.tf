@@ -22,10 +22,10 @@ resource "azurerm_resource_group" "this" {
 }
 
 resource "azurerm_kubernetes_cluster" "this" {
-  name                = "aks-${var.prefix}"
+  name                = var.prefix
   location            = azurerm_resource_group.this.location
   resource_group_name = azurerm_resource_group.this.name
-  dns_prefix          = "aks-${var.prefix}"
+  dns_prefix          = var.prefix
   sku_tier            = "Free" # no control-plane charge
 
   automatic_upgrade_channel = "patch"
