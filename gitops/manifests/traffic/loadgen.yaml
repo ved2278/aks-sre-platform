@@ -5,7 +5,7 @@ kind: ConfigMap
 metadata:
   name: loadgen-config
 data:
-  ERROR_PERCENT: "0"    # % of requests sent to /status/500 (forces 5xx)
+  ERROR_PERCENT: "10"    # % of requests sent to /status/500 (forces 5xx)
   SLOW_PERCENT: "0"     # % of requests sent to /delay/1 (1-second responses)
   REQUESTS_PER_SEC: "5"
 ---
@@ -23,7 +23,7 @@ spec:
       labels: { app: loadgen }
       annotations:
         # bump to restart pods when the ConfigMap changes
-        config-version: "1"
+        config-version: "2"
     spec:
       nodeSelector: { workload: apps }
       securityContext:
