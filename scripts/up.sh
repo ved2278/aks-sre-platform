@@ -9,6 +9,7 @@ terraform -chdir=infra/terraform/ephemeral init -input=false
 terraform -chdir=infra/terraform/ephemeral apply
 RG=$(terraform -chdir=infra/terraform/ephemeral output -raw resource_group_name)
 NAME=$(terraform -chdir=infra/terraform/ephemeral output -raw cluster_name)
+./scripts/aks-token.sh
 az aks get-credentials -g "$RG" -n "$NAME" --overwrite-existing
 kubelogin convert-kubeconfig -l azurecli
 kubectl get nodes -o wide
