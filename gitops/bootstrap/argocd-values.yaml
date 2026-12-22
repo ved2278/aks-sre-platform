@@ -1,0 +1,10 @@
+global:
+  nodeSelector:
+    workload: apps          # keep app workloads off the system node
+configs:
+  params:
+    server.insecure: true   # TLS is handled by port-forward for now
+dex:
+  enabled: false            # no SSO yet; saves memory
+notifications:
+  enabled: false
