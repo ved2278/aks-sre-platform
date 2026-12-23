@@ -1,0 +1,39 @@
+# Validates the platform code on every push and pull request. Free: no Azure access needed.
+# terraform fmt + validate (no backend) · YAML parses · Prometheus rules pass promtool.
+name: validate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  terraform:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        layer: [persistent, ephemeral]
+    env:
+      TF: docker run --rm -v ${{ github.workspace }}:/w -w /w/infra/terraform/${{ matrix.layer }} hashicorp/terraform:1.9.8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: terraform fmt
+        run: $TF fmt -check -diff
+      - name: terraform validate
+        run: |
+          $TF init -backend=false -input=false
+          $TF validate
+
+  manifests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: All YAML parses
+        run: python3 .github/scripts/check_yaml.py
+      - name: Extract Prometheus rules from PrometheusRule objects
+        run: python3 .github/scripts/extract_rules.py gitops/manifests /tmp/rules
+      - name: promtool check rules
+        run: docker run --rm -v /tmp/rules:/rules --entrypoint promtool prom/prometheus:v3.0.1 check rules $(cd /tmp/rules && ls | sed 's#^#/rules/#')

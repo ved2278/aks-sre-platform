@@ -1,10 +1,13 @@
 # aks-sre-platform
 
+[![validate](https://github.com/ved2278/aks-sre-platform/actions/workflows/validate.yaml/badge.svg)](https://github.com/ved2278/aks-sre-platform/actions/workflows/validate.yaml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 A production-style SRE platform on **Azure Kubernetes Service**, built and operated end to end by one engineer on a ₹18,000 free-trial budget.
 Everything is code: the cluster comes up with one command, every change goes through Git, reliability is measured with **SLOs and error budgets**, and the whole thing is destroyed after each session so it costs **₹0 when idle**.
 
 > **Status (Dec 2026):** foundation, GitOps, observability and SLO alerting are done and demonstrated in a real incident ([postmortem](docs/postmortems/2026-12-22-podinfo-error-budget-burn.md)).
-> Next: secure CI/CD, canary releases, chaos testing, cost visibility, and an AI incident agent ([roadmap](#roadmap)).
+> **Also runs [Project 2](https://github.com/ved2278/llm-platform-k8s):** a self-hosted LLM and RAG platform deployed by the same Argo CD onto an optional llm node pool.
+> Next: secure CI/CD for workloads, canary releases, chaos testing, cost visibility, and an AI incident agent ([roadmap](#roadmap)).
 
 ---
 
@@ -98,6 +101,7 @@ terraform -chdir=infra/terraform/persistent init && terraform -chdir=infra/terra
 ./scripts/up.sh                 # AKS + Argo CD + all apps (~12 min)
 ./scripts/grafana.sh <your-ip>  # temporary Grafana address, reachable only from your IP
 ./scripts/grafana.sh off
+./scripts/uptime.sh             # how long the cluster has been up; warns after 2 hours
 ./scripts/down.sh               # destroy the cluster; billing stops
 ```
 
@@ -112,7 +116,8 @@ gitops/values/               Helm values (Prometheus stack, Loki, Alloy)
 gitops/manifests/            SLO rules, Grafana dashboard, synthetic traffic
 docs/runbooks/               Alert runbooks
 docs/postmortems/            Incident write-ups
-scripts/                     up / down / env / grafana / aks-token
+scripts/                     up / down / env / grafana / aks-token / alert-secret / uptime
+.github/workflows/           validate: terraform fmt + validate, YAML, promtool
 ```
 
 ## Problems solved along the way
@@ -127,8 +132,13 @@ scripts/                     up / down / env / grafana / aks-token
 - [x] Terraform foundation, remote state, one-command lifecycle
 - [x] Argo CD GitOps, observability stack
 - [x] SLOs, burn-rate alerts, dashboard, runbook, incident + postmortem
-- [ ] Alertmanager notification route (email/Teams) — action item from the postmortem
-- [ ] CI/CD: GitHub Actions with OIDC, Trivy scanning, cosign signing, Kyverno admission policy
+- [x] Optional llm node pool and Argo CD app for [llm-platform-k8s](https://github.com/ved2278/llm-platform-k8s) (Project 2)
+- [x] Validation CI: terraform fmt/validate, YAML, promtool on every push
+- [x] Game-day safety: injected faults stop automatically after `FAULT_MINUTES` (postmortem action 2)
+- [x] Uptime reminder: `scripts/uptime.sh` warns after 2 hours (postmortem action 5)
+- [ ] Alertmanager email route for critical SLO alerts: configured, **delivery not yet tested** (postmortem action 1)
+- [ ] Alert state history in Loki (postmortem action 3)
+- [ ] Workload CI/CD with Kyverno admission policy (Trivy + cosign are done in Project 2)
 - [ ] Argo Rollouts canary with SLO-based automatic rollback
 - [ ] Chaos Mesh experiments, Velero backup/restore, k6 load tests
 - [ ] OpenCost per-namespace cost dashboard

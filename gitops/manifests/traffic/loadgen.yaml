@@ -8,6 +8,7 @@ data:
   ERROR_PERCENT: "0"    # % of requests sent to /status/500 (forces 5xx)
   SLOW_PERCENT: "0"     # % of requests sent to /delay/1 (1-second responses)
   REQUESTS_PER_SEC: "5"
+  FAULT_MINUTES: "30"   # game-day safety: injected errors/slowness stop by themselves after this many minutes
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -23,7 +24,7 @@ spec:
       labels: { app: loadgen }
       annotations:
         # bump to restart pods when the ConfigMap changes
-        config-version: "fix-1"
+        config-version: "autostop-1"
     spec:
       nodeSelector: { workload: apps }
       securityContext:
@@ -46,8 +47,13 @@ spec:
             - |
               BASE=http://podinfo.demo.svc.cluster.local:9898
               SLEEP=$(awk "BEGIN{print 1/${REQUESTS_PER_SEC}}")
-              echo "loadgen: ${REQUESTS_PER_SEC} rps, errors ${ERROR_PERCENT}%, slow ${SLOW_PERCENT}%"
+              echo "loadgen: ${REQUESTS_PER_SEC} rps, errors ${ERROR_PERCENT}%, slow ${SLOW_PERCENT}%, auto-stop after ${FAULT_MINUTES} min"
+              START=$(date +%s)
               while true; do
+                if [ "$ERROR_PERCENT$SLOW_PERCENT" != "00" ] && [ $(( $(date +%s) - START )) -ge $(( FAULT_MINUTES * 60 )) ]; then
+                  echo "loadgen: ${FAULT_MINUTES} min reached, fault injection stopped (revert the Git change too)"
+                  ERROR_PERCENT=0; SLOW_PERCENT=0
+                fi
                 n=$(( $(od -An -N1 -tu1 /dev/urandom) * 100 / 256 ))
                 if [ "$n" -lt "$ERROR_PERCENT" ]; then p=/status/500
                 elif [ "$n" -lt $(( ERROR_PERCENT + SLOW_PERCENT )) ]; then p=/delay/1

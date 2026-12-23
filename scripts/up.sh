@@ -13,6 +13,7 @@ NAME=$(terraform -chdir=infra/terraform/ephemeral output -raw cluster_name)
 az aks get-credentials -g "$RG" -n "$NAME" --overwrite-existing
 kubelogin convert-kubeconfig -l azurecli
 kubectl get nodes -o wide
+./scripts/alert-secret.sh   # Alertmanager email password (asks once, then reuses ~/.secrets)
 
 echo "Installing Argo CD..."
 helm repo add argo https://argoproj.github.io/argo-helm >/dev/null 2>&1 || true
@@ -22,4 +23,4 @@ helm upgrade --install argocd argo/argo-cd -n argocd --create-namespace \
   -f gitops/bootstrap/argocd-values.yaml --wait --timeout 10m
 kubectl apply -f gitops/root-app.yaml
 
-echo "Cluster is up and billing (about Rs 37/hour). Run scripts/down.sh when you finish."
+echo "Cluster is up and billing (about Rs 37/hour). Check with scripts/uptime.sh; run scripts/down.sh when you finish."

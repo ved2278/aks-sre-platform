@@ -74,11 +74,11 @@ Intentional: `ERROR_PERCENT` in `gitops/manifests/traffic/loadgen.yaml` was chan
 
 | # | Action | Type | Status |
 |---|---|---|---|
-| 1 | Configure an Alertmanager receiver (email or Teams webhook) for `severity=critical` | Detect | Open |
-| 2 | Add an automatic end to game days: `loadgen` reverts to 0% after a set duration, or a `scripts/gameday.sh` that reverts on a timer | Prevent | Open |
+| 1 | Configure an Alertmanager receiver (email or Teams webhook) for `severity=critical` | Detect | **Configured** (Gmail SMTP for critical SLO alerts); delivery test pending |
+| 2 | Add an automatic end to game days: `loadgen` reverts to 0% after a set duration, or a `scripts/gameday.sh` that reverts on a timer | Prevent | **Done**: `FAULT_MINUTES` (default 30) in `loadgen` |
 | 3 | Record alert state changes (Alertmanager webhook to a log, queryable in Loki) so timelines use real timestamps | Detect | Open |
 | 4 | Retry the AKS token before kubectl in `up.sh` | Prevent | **Done** (`b6f3b6e`) |
-| 5 | Add a `ResourceGroupStillRunning` reminder: warn if the cluster has been up more than 2 hours | Prevent | Open |
+| 5 | Add a `ResourceGroupStillRunning` reminder: warn if the cluster has been up more than 2 hours | Prevent | **Done**: `scripts/uptime.sh` |
 
 ## Lessons
 
