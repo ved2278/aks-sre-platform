@@ -136,7 +136,7 @@ scripts/                     up / down / env / grafana / aks-token / alert-secre
 - [x] Validation CI: terraform fmt/validate, YAML, promtool on every push
 - [x] Game-day safety: injected faults stop automatically after `FAULT_MINUTES` (postmortem action 2)
 - [x] Uptime reminder: `scripts/uptime.sh` warns after 2 hours (postmortem action 5)
-- [ ] Alertmanager email route for critical SLO alerts: routing verified live; **delivery blocked by Gmail SMTP login** (postmortem action 1)
+- [ ] Alertmanager notifications for critical SLO alerts: routing verified live; switched from Gmail SMTP (login rejected) to a **Discord webhook**, delivery test pending (postmortem action 1)
 - [ ] Alert state history in Loki (postmortem action 3)
 - [ ] Workload CI/CD with Kyverno admission policy (Trivy + cosign are done in Project 2)
 - [ ] Argo Rollouts canary with SLO-based automatic rollback

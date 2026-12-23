@@ -13,7 +13,7 @@ NAME=$(terraform -chdir=infra/terraform/ephemeral output -raw cluster_name)
 az aks get-credentials -g "$RG" -n "$NAME" --overwrite-existing
 kubelogin convert-kubeconfig -l azurecli
 kubectl get nodes -o wide
-./scripts/alert-secret.sh   # Alertmanager email password (asks once, then reuses ~/.secrets)
+./scripts/alert-secret.sh   # Alertmanager Discord webhook (asks once, then reuses ~/.secrets)
 
 echo "Installing Argo CD..."
 helm repo add argo https://argoproj.github.io/argo-helm >/dev/null 2>&1 || true
