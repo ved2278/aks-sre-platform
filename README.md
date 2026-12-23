@@ -18,7 +18,7 @@ Everything is code: the cluster comes up with one command, every change goes thr
 | **Infrastructure as Code** | Terraform with remote state in Azure Storage (Entra ID auth, versioning, soft delete, delete lock). Split into a free **persistent** layer and a destroy-every-session **ephemeral** layer. |
 | **Secure AKS** | Free tier, Azure CNI Overlay + **Cilium**, **Entra ID + Azure RBAC** sign-in, local accounts disabled, Workload Identity + OIDC, ephemeral OS disks, system pool isolated with `CriticalAddonsOnly`. |
 | **GitOps** | **Argo CD** app-of-apps. Nothing is `kubectl apply`'d by hand; every change, including breaking and fixing production, is a commit. |
-| **Observability** | Prometheus, Alertmanager, Grafana, **Loki** and **Grafana Alloy** (logs), all deployed by Argo CD with pinned chart versions. |
+| **Observability** | Prometheus, Alertmanager, Grafana, **Loki** and **Grafana Alloy** (logs), all deployed by Argo CD with pinned chart versions. Critical SLO alerts are sent to **Discord**. |
 | **SLOs** | Availability **99.5%** and latency **99% < 250 ms** for the demo service, with **multi-window, multi-burn-rate alerts** (Google SRE Workbook). Rules checked with `promtool`. |
 | **Incident practice** | Fault injection through Git, alert → runbook → `git revert`, and a blameless postmortem. |
 | **Cost control** | ~₹37/hour while running, ₹0 when off. Monthly Azure budget with alerts at 50/80/100% and forecast. |
@@ -136,7 +136,7 @@ scripts/                     up / down / env / grafana / aks-token / alert-secre
 - [x] Validation CI: terraform fmt/validate, YAML, promtool on every push
 - [x] Game-day safety: injected faults stop automatically after `FAULT_MINUTES` (postmortem action 2)
 - [x] Uptime reminder: `scripts/uptime.sh` warns after 2 hours (postmortem action 5)
-- [ ] Alertmanager notifications for critical SLO alerts: routing verified live; switched from Gmail SMTP (login rejected) to a **Discord webhook**, delivery test pending (postmortem action 1)
+- [x] Alert notifications: critical SLO alerts to a **Discord webhook**, verified live (2 sent, 0 failed) after Gmail SMTP was rejected (postmortem action 1)
 - [ ] Alert state history in Loki (postmortem action 3)
 - [ ] Workload CI/CD with Kyverno admission policy (Trivy + cosign are done in Project 2)
 - [ ] Argo Rollouts canary with SLO-based automatic rollback

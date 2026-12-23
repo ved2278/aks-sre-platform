@@ -74,7 +74,7 @@ Intentional: `ERROR_PERCENT` in `gitops/manifests/traffic/loadgen.yaml` was chan
 
 | # | Action | Type | Status |
 |---|---|---|---|
-| 1 | Configure an Alertmanager receiver (email or Teams webhook) for `severity=critical` | Detect | **In progress**: route verified live on 24 Dec (a synthetic critical SLO alert was routed to the receiver and retried 16 times), but Gmail rejected the SMTP login (535 BadCredentials). Switched to a Discord webhook, which needs no mailbox credentials; delivery test pending |
+| 1 | Configure an Alertmanager receiver (email or Teams webhook) for `severity=critical` | Detect | **Done** (24 Dec): critical SLO alerts go to a Discord webhook. Verified with a synthetic alert: `alertmanager_notifications_total{integration="discord"} 2`, 0 failures. A first attempt with Gmail SMTP was rejected (535 BadCredentials) and replaced, because a webhook needs no mailbox credentials |
 | 2 | Add an automatic end to game days: `loadgen` reverts to 0% after a set duration, or a `scripts/gameday.sh` that reverts on a timer | Prevent | **Done**: `FAULT_MINUTES` (default 30) in `loadgen` |
 | 3 | Record alert state changes (Alertmanager webhook to a log, queryable in Loki) so timelines use real timestamps | Detect | Open |
 | 4 | Retry the AKS token before kubectl in `up.sh` | Prevent | **Done** (`b6f3b6e`) |
