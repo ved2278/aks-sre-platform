@@ -53,3 +53,20 @@ alertmanager:
         discord_configs:
           - webhook_url_file: /etc/alertmanager/secrets/alertmanager-discord/url
             send_resolved: true
+
+grafana:
+  nodeSelector: { workload: apps }
+  resources:
+    requests: { cpu: 50m, memory: 192Mi }
+    limits: { memory: 384Mi }
+  additionalDataSources:
+    - name: Loki
+      type: loki
+      uid: loki
+      access: proxy
+      url: http://loki-gateway.observability.svc.cluster.local
+  # Load dashboards (ConfigMaps labelled grafana_dashboard=1) from every namespace, so each app
+  # ships its own dashboard next to its manifests (e.g. llm-platform-k8s in namespace llm).
+  sidecar:
+    dashboards:
+      searchNamespace: ALL
