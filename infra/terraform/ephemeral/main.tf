@@ -98,3 +98,23 @@ resource "azurerm_role_assignment" "me_cluster_admin" {
   role_definition_name = "Azure Kubernetes Service RBAC Cluster Admin"
   principal_id         = data.azurerm_client_config.current.object_id
 }
+
+# Optional model-serving pool (Project 2: llm-platform-k8s). Tainted so only LLM workloads land here.
+resource "azurerm_kubernetes_cluster_node_pool" "llm" {
+  count                       = var.enable_llm_pool ? 1 : 0
+  name                        = "llm"
+  kubernetes_cluster_id       = azurerm_kubernetes_cluster.this.id
+  mode                        = "User"
+  vm_size                     = var.llm_vm_size
+  node_count                  = 1
+  os_disk_type                = "Ephemeral"
+  os_disk_size_gb             = 128
+  vnet_subnet_id              = local.p.aks_subnet_id
+  node_labels                 = { workload = "llm" }
+  node_taints                 = ["workload=llm:NoSchedule"]
+  temporary_name_for_rotation = "llmtmp"
+  upgrade_settings {
+    max_surge = "1"
+  }
+  tags = var.tags
+}
