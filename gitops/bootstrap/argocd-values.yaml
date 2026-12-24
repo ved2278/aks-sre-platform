@@ -28,6 +28,10 @@ applicationSet:
   resources:
     requests: { cpu: 10m, memory: 64Mi }
     limits: { memory: 128Mi }
+redisSecretInit:             # pre-install/upgrade hook Job that creates the redis password
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits: { memory: 64Mi }
 dex:
   enabled: false            # no SSO yet; saves memory
 notifications:

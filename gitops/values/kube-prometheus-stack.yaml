@@ -14,6 +14,11 @@ prometheusOperator:
   resources:
     requests: { cpu: 20m, memory: 64Mi }
     limits: { memory: 256Mi }
+  admissionWebhooks:
+    patch:                      # certgen hook Jobs (admission-create / -patch); run on every sync, so they must pass Kyverno
+      resources:
+        requests: { cpu: 10m, memory: 32Mi }
+        limits: { memory: 64Mi }
   prometheusConfigReloader:     # sidecar in the Prometheus and Alertmanager pods
     resources:
       requests: { cpu: 5m, memory: 16Mi }

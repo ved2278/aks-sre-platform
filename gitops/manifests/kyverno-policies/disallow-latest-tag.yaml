@@ -13,7 +13,7 @@ spec:
       validate:
         failureAction: Audit   # everywhere else: report only
         failureActionOverrides:  # refuse violating pods in namespaces whose report is clean (verified 24 Dec 2026)
-          - { action: Enforce, namespaces: [demo, llm] }
+          - { action: Enforce, namespaces: [demo, llm, observability, argocd] }
         message: "Images need a tag other than :latest, or a digest."
         foreach:
           - list: "request.object.spec.containers"

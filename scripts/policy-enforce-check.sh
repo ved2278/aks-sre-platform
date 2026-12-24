@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Proves Kyverno enforcement with server-side dry runs (nothing is created):
-#   a non-compliant pod is REFUSED in demo and llm (Enforce) and only reported in default (Audit),
+#   a non-compliant pod is REFUSED in demo, llm, observability and argocd (Enforce) and only reported in default (Audit),
 #   a compliant pod is ACCEPTED in demo.
 set -uo pipefail
 pass=0; fail=0
@@ -15,6 +15,8 @@ try() {  # $1 description, $2 expect refused|accepted, $3 namespace, $4 good|bad
 }
 try "root pod without requests in demo"     refused  demo    bad
 try "root pod without requests in llm"      refused  llm     bad
+try "root pod without requests in observability" refused observability bad
+try "root pod without requests in argocd"   refused  argocd  bad
 try "same pod in default (Audit only)"      accepted default bad
 try "compliant pod in demo"                 accepted demo    good
 echo "== $pass passed, $fail failed"; [ $fail -eq 0 ]
