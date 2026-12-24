@@ -140,7 +140,7 @@ scripts/                     up / down / env / grafana / aks-token / alert-secre
 - [x] Uptime reminder: `scripts/uptime.sh` warns after 2 hours (postmortem action 5)
 - [x] Alert notifications: critical SLO alerts to a **Discord webhook**, verified live (2 sent, 0 failed) after Gmail SMTP was rejected (postmortem action 1)
 - [x] Alert timeline: `scripts/alert-timeline.sh` prints exact firing start/end times from Prometheus (postmortem action 3)
-- [x] Default-deny NetworkPolicies for `demo` (and `llm` in llm-platform-k8s) with explicit allow rules; `scripts/netpol-check.sh` tests allowed and blocked paths (**not yet run live**)
+- [x] Default-deny NetworkPolicies for `demo` (and `llm` in llm-platform-k8s) with explicit allow rules; `scripts/netpol-check.sh` tests allowed and blocked paths. **Verified live 24 Dec 2026:** allowed path 200, all 5 intruder paths refused, Prometheus targets still up, RAG eval unchanged
 - [ ] Workload CI/CD with Kyverno admission policy (Trivy + cosign are done in Project 2)
 - [ ] Argo Rollouts canary with SLO-based automatic rollback
 - [ ] Chaos Mesh experiments, Velero backup/restore, k6 load tests

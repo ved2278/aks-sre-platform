@@ -5,8 +5,9 @@ set -uo pipefail
 pass=0; fail=0
 probe() {  # $1 description, $2 expect ok|blocked, $3 namespace, $4 url
   out=$(kubectl -n "$3" run "np-$RANDOM" --rm -i --restart=Never --quiet --image=curlimages/curl:8.11.1 \
-        --labels="$5" --command -- curl -s -o /dev/null -m 5 -w "%{http_code}" "$4" 2>/dev/null)
-  if [ "$2" = ok ]; then [[ "$out" =~ ^[1-5][0-9][0-9]$ && "$out" != 000 ]] && r=PASS || r=FAIL
+        --labels="$5" --command -- curl -s -o /dev/null -m 5 -w "%{http_code}\n" "$4" 2>/dev/null | grep -oE '^[0-9]{3}$' | tail -1)
+  # kubectl run -i can print the pod output twice (attach + logs), so keep only the last status code
+  if [ "$2" = ok ]; then [[ "$out" =~ ^[1-5][0-9][0-9]$ ]] && r=PASS || r=FAIL
   else [[ -z "$out" || "$out" == 000 ]] && r=PASS || r=FAIL; fi
   [ $r = PASS ] && pass=$((pass+1)) || fail=$((fail+1))
   printf '%-4s %-58s (got %s)\n' "$r" "$1" "${out:-timeout}"
