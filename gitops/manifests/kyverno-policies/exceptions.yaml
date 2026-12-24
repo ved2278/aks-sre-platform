@@ -1,15 +1,13 @@
-# node-exporter reads node-level metrics (network, filesystems, processes), so it needs the
-# host's network and PID namespaces. This is the only workload we allow to break that policy.
-apiVersion: kyverno.io/v2
+# node-exporter reads node-level metrics (network, filesystems, processes), so it needs the host's
+# network and PID namespaces. It is the only workload allowed to break that policy.
+apiVersion: policies.kyverno.io/v1
 kind: PolicyException
 metadata: { name: node-exporter-host-namespaces, namespace: kyverno }
 spec:
-  exceptions:
-    - policyName: disallow-host-namespaces
-      ruleNames: [disallow-host-namespaces, autogen-disallow-host-namespaces]
-  match:
-    any:
-      - resources:
-          kinds: [Pod, DaemonSet]
-          namespaces: [observability]
-          names: ["kps-prometheus-node-exporter*"]
+  policyRefs:
+    - { kind: ValidatingPolicy, name: disallow-host-namespaces }
+  matchConditions:
+    - name: only-node-exporter-in-observability
+      expression: >-
+        object.metadata.?namespace.orValue('') == 'observability' &&
+        object.metadata.name.startsWith('kps-prometheus-node-exporter')

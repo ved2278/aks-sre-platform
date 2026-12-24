@@ -1,23 +1,19 @@
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
-metadata:
-  name: require-run-as-nonroot
-  annotations:
-    policies.kyverno.io/description: "Containers running as root make a breakout far more damaging."
+# Containers running as root make a breakout far more damaging.
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata: { name: require-run-as-nonroot }
 spec:
-  background: true
-  rules:
-    - name: require-run-as-nonroot
-      match: { any: [ { resources: { kinds: [Pod] } } ] }
-      exclude: { any: [ { resources: { namespaces: [kube-system] } } ] }   # managed by AKS, not by us
-      validate:
-        failureAction: Audit   # everywhere else: report only
-        failureActionOverrides:  # refuse violating pods in namespaces whose report is clean (verified 24 Dec 2026)
-          - { action: Enforce, namespaces: [demo, llm, observability, argocd] }
-        message: "Pods or every container must set runAsNonRoot: true."
-        anyPattern:
-          - spec:
-              securityContext: { runAsNonRoot: true }
-              containers: [ { =(securityContext): { =(runAsNonRoot): true } } ]
-          - spec:
-              containers: [ { securityContext: { runAsNonRoot: true } } ]
+  validationActions: [Deny]          # refuse violating pods
+  evaluation: { background: { enabled: true } }   # also report on pods that already exist
+  autogen: { podControllers: { controllers: [deployments, statefulsets, daemonsets, jobs, cronjobs] } }
+  matchConstraints:
+    resourceRules:
+      - { apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [pods] }
+    namespaceSelector:               # the namespaces we manage; kube-system is AKS's, default is unused
+      matchExpressions: [ { key: kubernetes.io/metadata.name, operator: In, values: [demo, llm, observability, argocd] } ]
+  validations:
+    - message: "Pods or every container must set runAsNonRoot: true."
+      expression: >-
+        (object.spec.?securityContext.?runAsNonRoot.orValue(false) &&
+         object.spec.containers.all(c, c.?securityContext.?runAsNonRoot.orValue(true))) ||
+        object.spec.containers.all(c, c.?securityContext.?runAsNonRoot.orValue(false))

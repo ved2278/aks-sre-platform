@@ -1,22 +1,17 @@
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
-metadata:
-  name: disallow-host-namespaces
-  annotations:
-    policies.kyverno.io/description: "Sharing the node's network, PID or IPC namespace breaks pod isolation."
+# Sharing the node's network, PID or IPC namespace breaks pod isolation (node-exporter has an exception).
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata: { name: disallow-host-namespaces }
 spec:
-  background: true
-  rules:
-    - name: disallow-host-namespaces
-      match: { any: [ { resources: { kinds: [Pod] } } ] }
-      exclude: { any: [ { resources: { namespaces: [kube-system] } } ] }   # managed by AKS, not by us
-      validate:
-        failureAction: Audit   # everywhere else: report only
-        failureActionOverrides:  # refuse violating pods in namespaces whose report is clean (verified 24 Dec 2026)
-          - { action: Enforce, namespaces: [demo, llm, observability, argocd] }
-        message: "hostNetwork, hostPID and hostIPC must not be used."
-        pattern:
-          spec:
-            =(hostNetwork): "false"
-            =(hostPID): "false"
-            =(hostIPC): "false"
+  validationActions: [Deny]          # refuse violating pods
+  evaluation: { background: { enabled: true } }   # also report on pods that already exist
+  autogen: { podControllers: { controllers: [deployments, statefulsets, daemonsets, jobs, cronjobs] } }
+  matchConstraints:
+    resourceRules:
+      - { apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [pods] }
+    namespaceSelector:               # the namespaces we manage; kube-system is AKS's, default is unused
+      matchExpressions: [ { key: kubernetes.io/metadata.name, operator: In, values: [demo, llm, observability, argocd] } ]
+  validations:
+    - message: "hostNetwork, hostPID and hostIPC must not be used."
+      expression: >-
+        !object.spec.?hostNetwork.orValue(false) && !object.spec.?hostPID.orValue(false) && !object.spec.?hostIPC.orValue(false)

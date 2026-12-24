@@ -1,20 +1,17 @@
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
-metadata:
-  name: require-requests
-  annotations:
-    policies.kyverno.io/description: "Without requests the scheduler cannot place pods safely (see the 24 Dec Prometheus Pending incident)."
+# Without requests the scheduler cannot place pods safely (see the 24 Dec Prometheus Pending incident).
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata: { name: require-requests }
 spec:
-  background: true
-  rules:
-    - name: require-requests
-      match: { any: [ { resources: { kinds: [Pod] } } ] }
-      exclude: { any: [ { resources: { namespaces: [kube-system] } } ] }   # managed by AKS, not by us
-      validate:
-        failureAction: Audit   # everywhere else: report only
-        failureActionOverrides:  # refuse violating pods in namespaces whose report is clean (verified 24 Dec 2026)
-          - { action: Enforce, namespaces: [demo, llm, observability, argocd] }
-        message: "Every container must request CPU and memory."
-        pattern:
-          spec:
-            containers: [ { resources: { requests: { cpu: "?*", memory: "?*" } } } ]
+  validationActions: [Deny]          # refuse violating pods
+  evaluation: { background: { enabled: true } }   # also report on pods that already exist
+  autogen: { podControllers: { controllers: [deployments, statefulsets, daemonsets, jobs, cronjobs] } }
+  matchConstraints:
+    resourceRules:
+      - { apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [pods] }
+    namespaceSelector:               # the namespaces we manage; kube-system is AKS's, default is unused
+      matchExpressions: [ { key: kubernetes.io/metadata.name, operator: In, values: [demo, llm, observability, argocd] } ]
+  validations:
+    - message: "Every container must request CPU and memory."
+      expression: >-
+        object.spec.containers.all(c, 'cpu' in c.?resources.?requests.orValue({}) && 'memory' in c.?resources.?requests.orValue({}))

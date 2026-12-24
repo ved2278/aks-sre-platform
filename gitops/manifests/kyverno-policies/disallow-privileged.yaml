@@ -1,21 +1,18 @@
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
-metadata:
-  name: disallow-privileged
-  annotations:
-    policies.kyverno.io/description: "Privileged containers can do anything the node can."
+# Privileged containers can do anything the node can.
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata: { name: disallow-privileged }
 spec:
-  background: true
-  rules:
-    - name: disallow-privileged
-      match: { any: [ { resources: { kinds: [Pod] } } ] }
-      exclude: { any: [ { resources: { namespaces: [kube-system] } } ] }   # managed by AKS, not by us
-      validate:
-        failureAction: Audit   # everywhere else: report only
-        failureActionOverrides:  # refuse violating pods in namespaces whose report is clean (verified 24 Dec 2026)
-          - { action: Enforce, namespaces: [demo, llm, observability, argocd] }
-        message: "Containers must not run privileged."
-        pattern:
-          spec:
-            =(initContainers): [ { =(securityContext): { =(privileged): "false" } } ]
-            containers: [ { =(securityContext): { =(privileged): "false" } } ]
+  validationActions: [Deny]          # refuse violating pods
+  evaluation: { background: { enabled: true } }   # also report on pods that already exist
+  autogen: { podControllers: { controllers: [deployments, statefulsets, daemonsets, jobs, cronjobs] } }
+  matchConstraints:
+    resourceRules:
+      - { apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [pods] }
+    namespaceSelector:               # the namespaces we manage; kube-system is AKS's, default is unused
+      matchExpressions: [ { key: kubernetes.io/metadata.name, operator: In, values: [demo, llm, observability, argocd] } ]
+  validations:
+    - message: "Containers must not run privileged."
+      expression: >-
+        object.spec.containers.all(c, !c.?securityContext.?privileged.orValue(false)) &&
+        object.spec.?initContainers.orValue([]).all(c, !c.?securityContext.?privileged.orValue(false))
