@@ -76,7 +76,7 @@ Intentional: `ERROR_PERCENT` in `gitops/manifests/traffic/loadgen.yaml` was chan
 |---|---|---|---|
 | 1 | Configure an Alertmanager receiver (email or Teams webhook) for `severity=critical` | Detect | **Done** (24 Dec): critical SLO alerts go to a Discord webhook. Verified with a synthetic alert: `alertmanager_notifications_total{integration="discord"} 2`, 0 failures. A first attempt with Gmail SMTP was rejected (535 BadCredentials) and replaced, because a webhook needs no mailbox credentials |
 | 2 | Add an automatic end to game days: `loadgen` reverts to 0% after a set duration, or a `scripts/gameday.sh` that reverts on a timer | Prevent | **Done**: `FAULT_MINUTES` (default 30) in `loadgen` |
-| 3 | Record alert state changes (Alertmanager webhook to a log, queryable in Loki) so timelines use real timestamps | Detect | Open |
+| 3 | Record alert state changes (Alertmanager webhook to a log, queryable in Loki) so timelines use real timestamps | Detect | **Done** differently: `scripts/alert-timeline.sh` reads Prometheus' own `ALERTS` series and prints exact start/end times; no new component. Limited to the 2-day retention, so run it on the day |
 | 4 | Retry the AKS token before kubectl in `up.sh` | Prevent | **Done** (`b6f3b6e`) |
 | 5 | Add a `ResourceGroupStillRunning` reminder: warn if the cluster has been up more than 2 hours | Prevent | **Done**: `scripts/uptime.sh` |
 

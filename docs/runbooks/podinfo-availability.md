@@ -22,3 +22,11 @@
 
 ## 5. Afterwards
 Write a short postmortem in `docs/postmortems/` (timeline, impact in budget %, root cause, actions).
+
+## Afterwards: exact timeline
+
+For the postmortem, print when each alert fired and resolved (Prometheus keeps 2 days of data):
+
+```bash
+./scripts/alert-timeline.sh 6h
+```

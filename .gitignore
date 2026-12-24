@@ -10,3 +10,5 @@ crash.log
 kubeconfig*
 *.pem
 .env
+__pycache__/
+*.pyc

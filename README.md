@@ -102,6 +102,7 @@ terraform -chdir=infra/terraform/persistent init && terraform -chdir=infra/terra
 ./scripts/grafana.sh <your-ip>  # temporary Grafana address, reachable only from your IP
 ./scripts/grafana.sh off
 ./scripts/uptime.sh             # how long the cluster has been up; warns after 2 hours
+./scripts/alert-timeline.sh 6h  # when each alert fired and resolved (for postmortems)
 ./scripts/down.sh               # destroy the cluster; billing stops
 ```
 
@@ -116,7 +117,7 @@ gitops/values/               Helm values (Prometheus stack, Loki, Alloy)
 gitops/manifests/            SLO rules, Grafana dashboard, synthetic traffic
 docs/runbooks/               Alert runbooks
 docs/postmortems/            Incident write-ups
-scripts/                     up / down / env / grafana / aks-token / alert-secret / uptime
+scripts/                     up / down / env / grafana / aks-token / alert-secret / uptime / alert-timeline
 .github/workflows/           validate: terraform fmt + validate, YAML, promtool
 ```
 
@@ -137,7 +138,7 @@ scripts/                     up / down / env / grafana / aks-token / alert-secre
 - [x] Game-day safety: injected faults stop automatically after `FAULT_MINUTES` (postmortem action 2)
 - [x] Uptime reminder: `scripts/uptime.sh` warns after 2 hours (postmortem action 5)
 - [x] Alert notifications: critical SLO alerts to a **Discord webhook**, verified live (2 sent, 0 failed) after Gmail SMTP was rejected (postmortem action 1)
-- [ ] Alert state history in Loki (postmortem action 3)
+- [x] Alert timeline: `scripts/alert-timeline.sh` prints exact firing start/end times from Prometheus (postmortem action 3)
 - [ ] Workload CI/CD with Kyverno admission policy (Trivy + cosign are done in Project 2)
 - [ ] Argo Rollouts canary with SLO-based automatic rollback
 - [ ] Chaos Mesh experiments, Velero backup/restore, k6 load tests
