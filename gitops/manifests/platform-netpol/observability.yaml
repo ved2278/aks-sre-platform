@@ -41,3 +41,18 @@ spec:
   ingress:
     - from: [ { ipBlock: { cidr: 0.0.0.0/0 } } ]
       ports: [ { protocol: TCP, port: 3000 } ]
+---
+# kubectl get --raw .../pods/<prometheus|alertmanager>/proxy (used by scripts/alert-timeline.sh and the
+# runbook) reaches the pod through AKS's konnectivity-agent pods in kube-system.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: allow-apiserver-proxy, namespace: observability }
+spec:
+  podSelector:
+    matchExpressions: [ { key: app.kubernetes.io/name, operator: In, values: [prometheus, alertmanager] } ]
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }
+          podSelector: { matchLabels: { app: konnectivity-agent } }
+      ports: [ { protocol: TCP, port: 9090 }, { protocol: TCP, port: 9093 } ]

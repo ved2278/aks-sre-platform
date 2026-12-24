@@ -23,4 +23,9 @@ fi
 probe "pod in default -> Prometheus:9090 (blocked)"             blocked default kps-kube-prometheus-stack-prometheus.observability:9090/-/ready app=intruder
 probe "pod in default -> Grafana:80 (blocked)"                  blocked default kps-grafana.observability:80/api/health app=intruder
 probe "pod in default -> Argo CD server:80 (blocked)"           blocked default argocd-server.argocd:80/healthz app=intruder
+# Allowed: the API server proxy path (konnectivity) that alert-timeline.sh and the runbook use.
+for t in prometheus-kps-kube-prometheus-stack-prometheus-0:9090/proxy/-/ready alertmanager-kps-kube-prometheus-stack-alertmanager-0:9093/proxy/-/ready; do
+  if kubectl get --raw "/api/v1/namespaces/observability/pods/$t" >/dev/null 2>&1; then r=PASS; pass=$((pass+1)); else r=FAIL; fail=$((fail+1)); fi
+  printf '%-4s %-58s\n' "$r" "API server proxy -> ${t%%-kps*} (allowed)"
+done
 echo "== $pass passed, $fail failed"; [ $fail -eq 0 ]

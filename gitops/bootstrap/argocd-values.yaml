@@ -1,6 +1,9 @@
 global:
   nodeSelector:
     workload: apps          # keep app workloads off the system node
+  networkPolicy:
+    create: false           # the chart's own policy lets any pod reach argocd-server;
+                            # gitops/manifests/platform-netpol/argocd.yaml replaces it
 configs:
   params:
     server.insecure: true   # TLS is handled by port-forward for now
