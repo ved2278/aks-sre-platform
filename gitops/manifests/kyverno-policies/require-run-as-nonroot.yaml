@@ -11,7 +11,9 @@ spec:
       match: { any: [ { resources: { kinds: [Pod] } } ] }
       exclude: { any: [ { resources: { namespaces: [kube-system] } } ] }   # managed by AKS, not by us
       validate:
-        failureAction: Audit   # report only; switch to Enforce per namespace once the report is clean
+        failureAction: Audit   # everywhere else: report only
+        failureActionOverrides:  # refuse violating pods in namespaces whose report is clean (verified 24 Dec 2026)
+          - { action: Enforce, namespaces: [demo, llm] }
         message: "Pods or every container must set runAsNonRoot: true."
         anyPattern:
           - spec:
