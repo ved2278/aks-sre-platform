@@ -20,4 +20,7 @@ probe "pod in default -> qdrant:6333 (blocked)"                blocked default q
 probe "pod in default -> llama:8080 (blocked)"                 blocked default llama.llm:8080/health       app=intruder
 probe "pod in llm -> qdrant:6333 without rag-api label (blocked)" blocked llm qdrant.llm:6333/readyz       app=intruder
 fi
+probe "pod in default -> Prometheus:9090 (blocked)"             blocked default kps-kube-prometheus-stack-prometheus.observability:9090/-/ready app=intruder
+probe "pod in default -> Grafana:80 (blocked)"                  blocked default kps-grafana.observability:80/api/health app=intruder
+probe "pod in default -> Argo CD server:80 (blocked)"           blocked default argocd-server.argocd:80/healthz app=intruder
 echo "== $pass passed, $fail failed"; [ $fail -eq 0 ]

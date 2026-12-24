@@ -1,0 +1,43 @@
+# Ingress lockdown for the platform namespace "observability". Egress stays open on purpose:
+# Prometheus scrapes every namespace and the node/API endpoints, Alloy reads logs through the
+# Kubernetes API, Alertmanager calls Discord. Node-local traffic (probes, kubectl port-forward)
+# is always allowed by Cilium.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: default-deny-ingress, namespace: observability }
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+# Grafana -> Prometheus/Loki/Alertmanager, Alloy -> Loki, Prometheus -> Alertmanager, scrapes inside the namespace.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: allow-same-namespace, namespace: observability }
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [ { podSelector: {} } ]
+---
+# The API server calls the prometheus-operator admission webhook (port 10250). On AKS that call
+# arrives through the managed tunnel, so the source is not a fixed pod: allow the port from anywhere.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: allow-operator-webhook, namespace: observability }
+spec:
+  podSelector: { matchLabels: { app: kube-prometheus-stack-operator } }
+  policyTypes: [Ingress]
+  ingress:
+    - ports: [ { protocol: TCP, port: 10250 } ]
+---
+# Grafana from outside the cluster only (scripts/grafana.sh: LoadBalancer limited to one /32,
+# externalTrafficPolicy Local keeps the client IP). Pods in other namespaces are not "outside".
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: allow-grafana-external, namespace: observability }
+spec:
+  podSelector: { matchLabels: { app.kubernetes.io/name: grafana } }
+  policyTypes: [Ingress]
+  ingress:
+    - from: [ { ipBlock: { cidr: 0.0.0.0/0 } } ]
+      ports: [ { protocol: TCP, port: 3000 } ]

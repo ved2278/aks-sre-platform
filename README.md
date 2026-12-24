@@ -16,7 +16,7 @@ Everything is code: the cluster comes up with one command, every change goes thr
 | Area | How |
 |---|---|
 | **Infrastructure as Code** | Terraform with remote state in Azure Storage (Entra ID auth, versioning, soft delete, delete lock). Split into a free **persistent** layer and a destroy-every-session **ephemeral** layer. |
-| **Secure AKS** | Free tier, Azure CNI Overlay + **Cilium**, **Entra ID + Azure RBAC** sign-in, local accounts disabled, Workload Identity + OIDC, ephemeral OS disks, system pool isolated with `CriticalAddonsOnly`. **Default-deny NetworkPolicies** in the workload namespaces (`demo`, `llm`), enforced by Cilium. |
+| **Secure AKS** | Free tier, Azure CNI Overlay + **Cilium**, **Entra ID + Azure RBAC** sign-in, local accounts disabled, Workload Identity + OIDC, ephemeral OS disks, system pool isolated with `CriticalAddonsOnly`. **Default-deny NetworkPolicies** in the workload namespaces (`demo`, `llm`) and ingress lockdown for the platform namespaces (`observability`, `argocd`), enforced by Cilium. |
 | **GitOps** | **Argo CD** app-of-apps. Nothing is `kubectl apply`'d by hand; every change, including breaking and fixing production, is a commit. |
 | **Observability** | Prometheus, Alertmanager, Grafana, **Loki** and **Grafana Alloy** (logs), all deployed by Argo CD with pinned chart versions. Critical SLO alerts are sent to **Discord**. |
 | **SLOs** | Availability **99.5%** and latency **99% < 250 ms** for the demo service, with **multi-window, multi-burn-rate alerts** (Google SRE Workbook). Rules checked with `promtool`. |
@@ -141,6 +141,7 @@ scripts/                     up / down / env / grafana / aks-token / alert-secre
 - [x] Alert notifications: critical SLO alerts to a **Discord webhook**, verified live (2 sent, 0 failed) after Gmail SMTP was rejected (postmortem action 1)
 - [x] Alert timeline: `scripts/alert-timeline.sh` prints exact firing start/end times from Prometheus (postmortem action 3)
 - [x] Default-deny NetworkPolicies for `demo` (and `llm` in llm-platform-k8s) with explicit allow rules; `scripts/netpol-check.sh` tests allowed and blocked paths. **Verified live 24 Dec 2026:** allowed path 200, all 5 intruder paths refused, Prometheus targets still up, RAG eval unchanged
+- [x] Ingress lockdown for `observability` and `argocd` (`gitops/manifests/platform-netpol/`): only same-namespace traffic, the operator webhook and external Grafana (one /32) get in; egress stays open because Prometheus, Alloy, Alertmanager and Argo CD need the API server, GitHub and Discord (**not yet run live**)
 - [ ] Workload CI/CD with Kyverno admission policy (Trivy + cosign are done in Project 2)
 - [ ] Argo Rollouts canary with SLO-based automatic rollback
 - [ ] Chaos Mesh experiments, Velero backup/restore, k6 load tests

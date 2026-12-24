@@ -15,6 +15,7 @@ metadata:
   namespace: observability
 spec:
   type: LoadBalancer
+  externalTrafficPolicy: Local   # keeps your IP as the source, so the Grafana NetworkPolicy matches it
   loadBalancerSourceRanges: ["${MYIP}/32"]
   selector:
     app.kubernetes.io/name: grafana
