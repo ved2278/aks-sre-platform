@@ -1,9 +1,16 @@
 # One Alloy pod tails every pod's logs through the Kubernetes API and ships them to Loki.
+# The image ships an "alloy" user (uid 473) but starts as root. Logs come from the Kubernetes API
+# (loki.source.kubernetes), not from host files, so root is not needed; storage is /tmp/alloy.
+global:
+  podSecurityContext: { runAsNonRoot: true, runAsUser: 473, runAsGroup: 473, fsGroup: 473 }
 controller:
   type: deployment
   replicas: 1
   nodeSelector: { workload: apps }
 alloy:
+  securityContext:
+    allowPrivilegeEscalation: false
+    capabilities: { drop: [ALL] }
   resources:
     requests: { cpu: 50m, memory: 128Mi }
     limits: { memory: 256Mi }

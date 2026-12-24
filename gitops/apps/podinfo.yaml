@@ -17,6 +17,11 @@ spec:
         resources:
           requests: { cpu: 25m, memory: 32Mi }
           limits: { memory: 128Mi }
+        # The image's own "app" user (uid 100, gid 101; see podinfo's Dockerfile and chart values)
+        podSecurityContext: { runAsNonRoot: true, runAsUser: 100, runAsGroup: 101 }
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities: { drop: [ALL] }
         serviceMonitor:
           enabled: true
           interval: 15s
