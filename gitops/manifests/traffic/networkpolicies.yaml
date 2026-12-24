@@ -1,0 +1,45 @@
+# Zero-trust networking for the demo namespace (Cilium enforces Kubernetes NetworkPolicy).
+# Default: deny all. Allowed: loadgen -> podinfo:9898; Prometheus (observability) -> podinfo:9797/9898
+# (metrics); every pod -> kube-dns:53. Probes come from the node, which Cilium allows by default.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: default-deny-all }
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: allow-dns }
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }
+          podSelector: { matchLabels: { k8s-app: kube-dns } }
+      ports: [ { protocol: UDP, port: 53 }, { protocol: TCP, port: 53 } ]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: podinfo }
+spec:
+  podSelector: { matchLabels: { app.kubernetes.io/name: podinfo } }
+  policyTypes: [Ingress]
+  ingress:
+    - from: [ { podSelector: { matchLabels: { app: loadgen } } } ]
+      ports: [ { protocol: TCP, port: 9898 } ]
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: observability } }
+          podSelector: { matchLabels: { app.kubernetes.io/name: prometheus } }
+      ports: [ { protocol: TCP, port: 9797 }, { protocol: TCP, port: 9898 } ]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: loadgen }
+spec:
+  podSelector: { matchLabels: { app: loadgen } }
+  policyTypes: [Egress]
+  egress:
+    - to: [ { podSelector: { matchLabels: { app.kubernetes.io/name: podinfo } } } ]
+      ports: [ { protocol: TCP, port: 9898 } ]

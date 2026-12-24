@@ -16,7 +16,7 @@ Everything is code: the cluster comes up with one command, every change goes thr
 | Area | How |
 |---|---|
 | **Infrastructure as Code** | Terraform with remote state in Azure Storage (Entra ID auth, versioning, soft delete, delete lock). Split into a free **persistent** layer and a destroy-every-session **ephemeral** layer. |
-| **Secure AKS** | Free tier, Azure CNI Overlay + **Cilium**, **Entra ID + Azure RBAC** sign-in, local accounts disabled, Workload Identity + OIDC, ephemeral OS disks, system pool isolated with `CriticalAddonsOnly`. |
+| **Secure AKS** | Free tier, Azure CNI Overlay + **Cilium**, **Entra ID + Azure RBAC** sign-in, local accounts disabled, Workload Identity + OIDC, ephemeral OS disks, system pool isolated with `CriticalAddonsOnly`. **Default-deny NetworkPolicies** in the workload namespaces (`demo`, `llm`), enforced by Cilium. |
 | **GitOps** | **Argo CD** app-of-apps. Nothing is `kubectl apply`'d by hand; every change, including breaking and fixing production, is a commit. |
 | **Observability** | Prometheus, Alertmanager, Grafana, **Loki** and **Grafana Alloy** (logs), all deployed by Argo CD with pinned chart versions. Critical SLO alerts are sent to **Discord**. |
 | **SLOs** | Availability **99.5%** and latency **99% < 250 ms** for the demo service, with **multi-window, multi-burn-rate alerts** (Google SRE Workbook). Rules checked with `promtool`. |
@@ -103,6 +103,7 @@ terraform -chdir=infra/terraform/persistent init && terraform -chdir=infra/terra
 ./scripts/grafana.sh off
 ./scripts/uptime.sh             # how long the cluster has been up; warns after 2 hours
 ./scripts/alert-timeline.sh 6h  # when each alert fired and resolved (for postmortems)
+./scripts/netpol-check.sh       # NetworkPolicies: allowed paths work, everything else is blocked
 ./scripts/down.sh               # destroy the cluster; billing stops
 ```
 
@@ -117,7 +118,7 @@ gitops/values/               Helm values (Prometheus stack, Loki, Alloy)
 gitops/manifests/            SLO rules, Grafana dashboard, synthetic traffic
 docs/runbooks/               Alert runbooks
 docs/postmortems/            Incident write-ups
-scripts/                     up / down / env / grafana / aks-token / alert-secret / uptime / alert-timeline
+scripts/                     up / down / env / grafana / aks-token / alert-secret / uptime / alert-timeline / netpol-check
 .github/workflows/           validate: terraform fmt + validate, YAML, promtool
 ```
 
@@ -139,6 +140,7 @@ scripts/                     up / down / env / grafana / aks-token / alert-secre
 - [x] Uptime reminder: `scripts/uptime.sh` warns after 2 hours (postmortem action 5)
 - [x] Alert notifications: critical SLO alerts to a **Discord webhook**, verified live (2 sent, 0 failed) after Gmail SMTP was rejected (postmortem action 1)
 - [x] Alert timeline: `scripts/alert-timeline.sh` prints exact firing start/end times from Prometheus (postmortem action 3)
+- [x] Default-deny NetworkPolicies for `demo` (and `llm` in llm-platform-k8s) with explicit allow rules; `scripts/netpol-check.sh` tests allowed and blocked paths (**not yet run live**)
 - [ ] Workload CI/CD with Kyverno admission policy (Trivy + cosign are done in Project 2)
 - [ ] Argo Rollouts canary with SLO-based automatic rollback
 - [ ] Chaos Mesh experiments, Velero backup/restore, k6 load tests

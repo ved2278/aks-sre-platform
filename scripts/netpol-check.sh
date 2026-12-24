@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Verifies the NetworkPolicies on a running cluster: allowed paths work, everything else is blocked.
+# Usage: scripts/netpol-check.sh      (needs the llm pool for the llm checks)
+set -uo pipefail
+pass=0; fail=0
+probe() {  # $1 description, $2 expect ok|blocked, $3 namespace, $4 url
+  out=$(kubectl -n "$3" run "np-$RANDOM" --rm -i --restart=Never --quiet --image=curlimages/curl:8.11.1 \
+        --labels="$5" --command -- curl -s -o /dev/null -m 5 -w "%{http_code}" "$4" 2>/dev/null)
+  if [ "$2" = ok ]; then [[ "$out" =~ ^[1-5][0-9][0-9]$ && "$out" != 000 ]] && r=PASS || r=FAIL
+  else [[ -z "$out" || "$out" == 000 ]] && r=PASS || r=FAIL; fi
+  [ $r = PASS ] && pass=$((pass+1)) || fail=$((fail+1))
+  printf '%-4s %-58s (got %s)\n' "$r" "$1" "${out:-timeout}"
+}
+probe "loadgen-labelled pod -> podinfo:9898 (allowed)"         ok      demo podinfo.demo:9898/healthz      app=loadgen
+probe "unlabelled pod in demo -> podinfo:9898 (blocked)"       blocked demo podinfo.demo:9898/healthz      app=intruder
+probe "pod in default -> podinfo:9898 (blocked)"               blocked default podinfo.demo:9898/healthz   app=intruder
+if kubectl get ns llm >/dev/null 2>&1; then
+probe "pod in default -> qdrant:6333 (blocked)"                blocked default qdrant.llm:6333/readyz      app=intruder
+probe "pod in default -> llama:8080 (blocked)"                 blocked default llama.llm:8080/health       app=intruder
+probe "pod in llm -> qdrant:6333 without rag-api label (blocked)" blocked llm qdrant.llm:6333/readyz       app=intruder
+fi
+echo "== $pass passed, $fail failed"; [ $fail -eq 0 ]
