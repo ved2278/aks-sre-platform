@@ -39,6 +39,13 @@ singleBinary:
     limits: { memory: 768Mi }
 gateway:
   nodeSelector: { workload: apps }
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits: { memory: 128Mi }
+sidecar:                     # loki-sc-rules container in the loki-0 pod
+  resources:
+    requests: { cpu: 5m, memory: 32Mi }
+    limits: { memory: 128Mi }
 read: { replicas: 0 }
 write: { replicas: 0 }
 backend: { replicas: 0 }

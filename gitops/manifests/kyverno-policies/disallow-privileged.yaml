@@ -9,6 +9,7 @@ spec:
   rules:
     - name: disallow-privileged
       match: { any: [ { resources: { kinds: [Pod] } } ] }
+      exclude: { any: [ { resources: { namespaces: [kube-system] } } ] }   # managed by AKS, not by us
       validate:
         failureAction: Audit   # report only; switch to Enforce per namespace once the report is clean
         message: "Containers must not run privileged."

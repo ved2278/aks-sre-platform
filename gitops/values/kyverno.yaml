@@ -7,5 +7,9 @@ backgroundController:
   replicas: 1            # scans existing resources, so reports cover pods created before a policy
 reportsController:
   replicas: 1            # writes PolicyReports (wgpolicyk8s.io), read by scripts/policy-report.sh
+features:
+  policyExceptions:
+    enabled: true
+    namespace: kyverno   # exceptions only count if they live here, and only Argo CD writes to this namespace
 cleanupController:
   enabled: false         # no cleanup policies used

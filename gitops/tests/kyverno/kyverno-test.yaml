@@ -8,11 +8,15 @@ policies:
   - ../../manifests/kyverno-policies/require-requests.yaml
   - ../../manifests/kyverno-policies/disallow-latest-tag.yaml
   - ../../manifests/kyverno-policies/require-run-as-nonroot.yaml
+exceptions: [ ../../manifests/kyverno-policies/exceptions.yaml ]
 resources: [ pods.yaml ]
 results:
   - { policy: disallow-privileged,      rule: disallow-privileged,      resources: [demo/bad],                     kind: Pod, result: fail }
   - { policy: disallow-privileged,      rule: disallow-privileged,      resources: [demo/good, demo/notag, demo/digest], kind: Pod, result: pass }
-  - { policy: disallow-host-namespaces, rule: disallow-host-namespaces, resources: [demo/bad],                     kind: Pod, result: fail }
+  - { policy: disallow-host-namespaces, rule: disallow-host-namespaces, resources: [demo/bad, demo/sneaky-exporter], kind: Pod, result: fail }
+  # kube-system is excluded; node-exporter has a PolicyException (same hostNetwork pod elsewhere still fails)
+  - { policy: disallow-host-namespaces, rule: disallow-host-namespaces, resources: [kube-system/system-bad, observability/kps-prometheus-node-exporter-abcde], kind: Pod, result: skip }
+  - { policy: disallow-privileged,      rule: disallow-privileged,      resources: [kube-system/system-bad],       kind: Pod, result: skip }
   - { policy: disallow-host-namespaces, rule: disallow-host-namespaces, resources: [demo/good, demo/notag, demo/digest], kind: Pod, result: pass }
   - { policy: require-requests,         rule: require-requests,         resources: [demo/bad],                     kind: Pod, result: fail }
   - { policy: require-requests,         rule: require-requests,         resources: [demo/good, demo/notag, demo/digest], kind: Pod, result: pass }

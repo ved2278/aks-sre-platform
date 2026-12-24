@@ -11,9 +11,23 @@ kubeProxy: { enabled: false }
 
 prometheusOperator:
   nodeSelector: { workload: apps }
+  resources:
+    requests: { cpu: 20m, memory: 64Mi }
+    limits: { memory: 256Mi }
+  prometheusConfigReloader:     # sidecar in the Prometheus and Alertmanager pods
+    resources:
+      requests: { cpu: 5m, memory: 16Mi }
+      limits: { memory: 64Mi }
 
 kube-state-metrics:
   nodeSelector: { workload: apps }
+  resources:
+    requests: { cpu: 10m, memory: 64Mi }
+    limits: { memory: 192Mi }
+prometheus-node-exporter:
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits: { memory: 64Mi }
 
 prometheus:
   prometheusSpec:
@@ -68,5 +82,8 @@ grafana:
   # Load dashboards (ConfigMaps labelled grafana_dashboard=1) from every namespace, so each app
   # ships its own dashboard next to its manifests (e.g. llm-platform-k8s in namespace llm).
   sidecar:
+    resources:
+      requests: { cpu: 10m, memory: 64Mi }
+      limits: { memory: 192Mi }
     dashboards:
       searchNamespace: ALL

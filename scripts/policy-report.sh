@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
-# Summarises Kyverno PolicyReports: which workloads fail which policy (policies are in Audit mode).
-# Usage: scripts/policy-report.sh          (namespace kube-system and kyverno are excluded by Kyverno)
+# Summarises Kyverno PolicyReports per workload (policies are in Audit mode).
+# Pods and ReplicaSets are left out: each failure is shown once, on the workload that owns it.
+# kube-system is excluded by the policies themselves (managed by AKS).
 set -euo pipefail
 json=$(kubectl get policyreports.wgpolicyk8s.io -A -o json)
 fails=$(jq -r '.items[] | .metadata.namespace as $ns
-  | ((.scope.kind // "") + "/" + (.scope.name // "")) as $res
+  | (.scope.kind // "") as $k | (.scope.name // "") as $n
+  | select($k | test("^(Deployment|StatefulSet|DaemonSet|CronJob)$"))
   | .results[]? | select(.result=="fail")
-  | "\(.policy)\t\($ns)\t\(if $res=="/" then ((.resources[0].kind // "?")+"/"+(.resources[0].name // "?")) else $res end)"' <<<"$json" | sort -u)
-echo "== Failures by policy (unique workloads)"
+  | "\(.policy)\t\($ns)\t\($k)/\($n)"' <<<"$json" | sort -u)
+echo "== Workloads failing each policy"
 if [ -z "$fails" ]; then echo "none"; else cut -f1 <<<"$fails" | sort | uniq -c | sort -rn; fi
-echo; echo "== Details: policy, namespace, resource"
+echo; echo "== Details: policy, namespace, workload"
 [ -n "$fails" ] && column -t -s $'\t' <<<"$fails" || true
-echo; jq -r '[.items[].summary // {} ] | {pass: (map(.pass // 0)|add), fail: (map(.fail // 0)|add)} | "== Total results: pass \(.pass), fail \(.fail)"' <<<"$json"
+skips=$(jq '[.items[].results[]? | select(.result=="skip")] | length' <<<"$json")
+echo; echo "== Skipped by a PolicyException: $skips result(s)"

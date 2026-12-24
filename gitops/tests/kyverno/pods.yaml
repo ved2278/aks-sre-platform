@@ -36,3 +36,33 @@ spec:
       image: ghcr.io/x/y@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
       securityContext: { runAsNonRoot: true }
       resources: { requests: { cpu: 10m, memory: 16Mi } }
+---
+apiVersion: v1
+kind: Pod
+metadata: { name: system-bad, namespace: kube-system }
+spec:
+  hostNetwork: true
+  containers: [ { name: app, image: nginx:latest, securityContext: { privileged: true } } ]
+---
+apiVersion: v1
+kind: Pod
+metadata: { name: kps-prometheus-node-exporter-abcde, namespace: observability }
+spec:
+  hostNetwork: true
+  hostPID: true
+  securityContext: { runAsNonRoot: true }
+  containers:
+    - name: node-exporter
+      image: quay.io/prometheus/node-exporter:v1.9.1
+      resources: { requests: { cpu: 10m, memory: 32Mi } }
+---
+apiVersion: v1
+kind: Pod
+metadata: { name: sneaky-exporter, namespace: demo }
+spec:
+  hostNetwork: true
+  securityContext: { runAsNonRoot: true }
+  containers:
+    - name: app
+      image: quay.io/prometheus/node-exporter:v1.9.1
+      resources: { requests: { cpu: 10m, memory: 32Mi } }
