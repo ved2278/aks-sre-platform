@@ -1,0 +1,20 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kyverno-policies
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/ved2278/aks-sre-platform.git
+    targetRevision: main
+    path: gitops/manifests/kyverno-policies
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kyverno
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: [SkipDryRunOnMissingResource=true]   # ClusterPolicy CRD arrives with the kyverno app
+    retry: { limit: 10, backoff: { duration: 30s, factor: 1, maxDuration: 30s } }

@@ -1,0 +1,22 @@
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: disallow-latest-tag
+  annotations:
+    policies.kyverno.io/description: "Images must be pinned so a restart cannot silently change the code."
+spec:
+  background: true
+  rules:
+    - name: disallow-latest-tag
+      match: { any: [ { resources: { kinds: [Pod] } } ] }
+      validate:
+        failureAction: Audit   # report only; switch to Enforce per namespace once the report is clean
+        message: "Images need a tag other than :latest, or a digest."
+        foreach:
+          - list: "request.object.spec.containers"
+            deny:
+              conditions:
+                any:
+                  - key: "{{ contains(element.image, '@sha256:') || (contains(element.image, ':') && !ends_with(element.image, ':latest')) }}"
+                    operator: Equals
+                    value: false

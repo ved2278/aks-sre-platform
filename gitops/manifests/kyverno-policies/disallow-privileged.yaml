@@ -1,0 +1,18 @@
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: disallow-privileged
+  annotations:
+    policies.kyverno.io/description: "Privileged containers can do anything the node can."
+spec:
+  background: true
+  rules:
+    - name: disallow-privileged
+      match: { any: [ { resources: { kinds: [Pod] } } ] }
+      validate:
+        failureAction: Audit   # report only; switch to Enforce per namespace once the report is clean
+        message: "Containers must not run privileged."
+        pattern:
+          spec:
+            =(initContainers): [ { =(securityContext): { =(privileged): "false" } } ]
+            containers: [ { =(securityContext): { =(privileged): "false" } } ]

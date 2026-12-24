@@ -35,6 +35,10 @@ jobs:
         run: python3 -m doctest scripts/alert_timeline.py && echo "doctests passed"
       - name: All YAML parses
         run: python3 .github/scripts/check_yaml.py
+      - name: Kyverno policy tests
+        run: |
+          curl -sfL https://github.com/kyverno/kyverno/releases/download/v1.19.2/kyverno-cli_v1.19.2_linux_x86_64.tar.gz | tar xz -C /tmp kyverno
+          /tmp/kyverno test gitops/tests/kyverno
       - name: Extract Prometheus rules from PrometheusRule objects
         run: python3 .github/scripts/extract_rules.py gitops/manifests /tmp/rules
       - name: promtool check rules

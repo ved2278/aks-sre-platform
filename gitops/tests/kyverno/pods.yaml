@@ -1,0 +1,38 @@
+apiVersion: v1
+kind: Pod
+metadata: { name: good, namespace: demo }
+spec:
+  securityContext: { runAsNonRoot: true }
+  containers:
+    - name: app
+      image: ghcr.io/stefanprodan/podinfo:6.7.1
+      resources: { requests: { cpu: 10m, memory: 16Mi } }
+---
+apiVersion: v1
+kind: Pod
+metadata: { name: bad, namespace: demo }
+spec:
+  hostNetwork: true
+  containers:
+    - name: app
+      image: nginx:latest
+      securityContext: { privileged: true }
+---
+apiVersion: v1
+kind: Pod
+metadata: { name: notag, namespace: demo }
+spec:
+  containers:
+    - name: app
+      image: nginx
+      resources: { requests: { cpu: 10m, memory: 16Mi } }
+---
+apiVersion: v1
+kind: Pod
+metadata: { name: digest, namespace: demo }
+spec:
+  containers:
+    - name: app
+      image: ghcr.io/x/y@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+      securityContext: { runAsNonRoot: true }
+      resources: { requests: { cpu: 10m, memory: 16Mi } }

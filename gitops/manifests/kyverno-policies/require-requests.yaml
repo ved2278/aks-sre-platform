@@ -1,0 +1,17 @@
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: require-requests
+  annotations:
+    policies.kyverno.io/description: "Without requests the scheduler cannot place pods safely (see the 24 Dec Prometheus Pending incident)."
+spec:
+  background: true
+  rules:
+    - name: require-requests
+      match: { any: [ { resources: { kinds: [Pod] } } ] }
+      validate:
+        failureAction: Audit   # report only; switch to Enforce per namespace once the report is clean
+        message: "Every container must request CPU and memory."
+        pattern:
+          spec:
+            containers: [ { resources: { requests: { cpu: "?*", memory: "?*" } } } ]

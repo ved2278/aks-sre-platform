@@ -1,0 +1,11 @@
+# Kyverno admission controller, kept small for a 1-node apps pool.
+global:
+  nodeSelector: { workload: apps }
+admissionController:
+  replicas: 1
+backgroundController:
+  replicas: 1            # scans existing resources, so reports cover pods created before a policy
+reportsController:
+  replicas: 1            # writes PolicyReports (wgpolicyk8s.io), read by scripts/policy-report.sh
+cleanupController:
+  enabled: false         # no cleanup policies used

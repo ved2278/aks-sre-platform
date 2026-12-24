@@ -104,6 +104,7 @@ terraform -chdir=infra/terraform/persistent init && terraform -chdir=infra/terra
 ./scripts/uptime.sh             # how long the cluster has been up; warns after 2 hours
 ./scripts/alert-timeline.sh 6h  # when each alert fired and resolved (for postmortems)
 ./scripts/netpol-check.sh       # NetworkPolicies: allowed paths work, everything else is blocked
+./scripts/policy-report.sh      # Kyverno: which workloads break which admission policy
 ./scripts/down.sh               # destroy the cluster; billing stops
 ```
 
@@ -118,7 +119,7 @@ gitops/values/               Helm values (Prometheus stack, Loki, Alloy)
 gitops/manifests/            SLO rules, Grafana dashboard, synthetic traffic
 docs/runbooks/               Alert runbooks
 docs/postmortems/            Incident write-ups
-scripts/                     up / down / env / grafana / aks-token / alert-secret / uptime / alert-timeline / netpol-check
+scripts/                     up / down / env / grafana / aks-token / alert-secret / uptime / alert-timeline / netpol-check / policy-report
 .github/workflows/           validate: terraform fmt + validate, YAML, promtool
 ```
 
@@ -142,7 +143,8 @@ scripts/                     up / down / env / grafana / aks-token / alert-secre
 - [x] Alert timeline: `scripts/alert-timeline.sh` prints exact firing start/end times from Prometheus (postmortem action 3)
 - [x] Default-deny NetworkPolicies for `demo` (and `llm` in llm-platform-k8s) with explicit allow rules; `scripts/netpol-check.sh` tests allowed and blocked paths. **Verified live 24 Dec 2026:** allowed path 200, all 5 intruder paths refused, Prometheus targets still up, RAG eval unchanged
 - [x] Ingress lockdown for `observability` and `argocd` (`gitops/manifests/platform-netpol/`): only same-namespace traffic, the operator webhook, the API server proxy (konnectivity) to Prometheus/Alertmanager and external Grafana (one /32) get in; the Argo CD chart's own allow-all policy for argocd-server is turned off; egress stays open because Prometheus, Alloy, Alertmanager and Argo CD need the API server, GitHub and Discord. **Verified live 24 Dec 2026:** `netpol-check.sh` 11/11 (intruders blocked from Prometheus, Grafana and Argo CD; API server proxy and external Grafana still work), all 20 scrape targets up, all platform apps Healthy. Two gaps were found and fixed during that run: the API server proxy was blocked at first, and the Argo CD chart's own allow-all policy left argocd-server open
-- [ ] Workload CI/CD with Kyverno admission policy (Trivy + cosign are done in Project 2)
+- [x] **Kyverno** admission policies in Audit mode (`gitops/manifests/kyverno-policies/`): no privileged containers, no host namespaces, CPU/memory requests required, no `:latest` or untagged images, run as non-root. Tested offline with the Kyverno CLI: a deliberately bad pod fails all 5, and 4 llm deployments (llama, TEI, Qdrant, LiteLLM) fail run-as-non-root. `scripts/policy-report.sh` summarises the live PolicyReports (**not yet run live**)
+- [ ] Workload CI/CD (Trivy + cosign are done in Project 2); switch Kyverno policies to Enforce namespace by namespace once their reports are clean
 - [ ] Argo Rollouts canary with SLO-based automatic rollback
 - [ ] Chaos Mesh experiments, Velero backup/restore, k6 load tests
 - [ ] OpenCost per-namespace cost dashboard
