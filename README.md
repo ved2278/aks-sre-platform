@@ -110,6 +110,7 @@ terraform -chdir=infra/terraform/persistent init && terraform -chdir=infra/terra
 ./scripts/netpol-check.sh       # NetworkPolicies: allowed paths work, everything else is blocked
 ./scripts/policy-report.sh      # Kyverno: which workloads break which admission policy
 ./scripts/policy-enforce-check.sh  # Kyverno: bad pods refused in all 4 managed namespaces
+./scripts/appproject-check.sh   # Argo CD: workload apps confined to demo/llm; a probe aimed at kube-system is rejected
 ./scripts/grafana-azure-check.sh   # Workload Identity: Grafana -> Azure Monitor without a secret
 ./scripts/azure-audit.sh > azure-audit.txt   # read-only Azure review, IDs masked
 ./scripts/down.sh               # drain user nodes, destroy the cluster, verify the state is empty; billing stops
@@ -126,7 +127,7 @@ gitops/values/               Helm values (Prometheus stack, Loki, Alloy)
 gitops/manifests/            SLO rules, Grafana dashboard, synthetic traffic
 docs/runbooks/               Alert runbooks
 docs/postmortems/            Incident write-ups
-scripts/                     up / down / env / grafana / aks-token / alert-secret / uptime / alert-timeline / netpol-check / policy-report / policy-enforce-check / grafana-azure-* / azure-audit
+scripts/                     up / down / env / grafana / aks-token / alert-secret / uptime / alert-timeline / netpol-check / policy-report / policy-enforce-check / appproject-check / grafana-azure-* / azure-audit
 .github/workflows/           validate: terraform fmt + validate, YAML, promtool
 ```
 

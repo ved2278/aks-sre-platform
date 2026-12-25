@@ -4,7 +4,7 @@ metadata:
   name: podinfo
   namespace: argocd
 spec:
-  project: default
+  project: workloads
   source:
     repoURL: https://stefanprodan.github.io/podinfo
     chart: podinfo
