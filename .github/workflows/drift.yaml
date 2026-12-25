@@ -1,0 +1,47 @@
+# Daily drift check: plans the persistent Terraform layer against real Azure and fails if they differ.
+# Logs in with OIDC: GitHub issues a short-lived token, Entra ID trusts it through a federated
+# credential, and the identity is read-only. No client secret exists anywhere.
+name: drift
+
+on:
+  schedule:
+    - cron: "17 3 * * *"   # 08:47 IST daily
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write   # lets the job request the GitHub OIDC token
+
+concurrency: { group: drift, cancel-in-progress: false }
+
+jobs:
+  plan-persistent:
+    runs-on: ubuntu-latest
+    if: vars.AZURE_CLIENT_ID != ''   # skip until scripts/github-oidc-setup.sh has set the variables
+    env:
+      ARM_USE_OIDC: "true"
+      ARM_USE_AZUREAD: "true"
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      TF: >-
+        docker run --rm -v ${{ github.workspace }}:/w -w /w/infra/terraform/persistent
+        -e ARM_USE_OIDC -e ARM_USE_AZUREAD -e ARM_CLIENT_ID -e ARM_TENANT_ID -e ARM_SUBSCRIPTION_ID
+        -e ACTIONS_ID_TOKEN_REQUEST_URL -e ACTIONS_ID_TOKEN_REQUEST_TOKEN
+        hashicorp/terraform:1.9.8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: terraform init (state read over Entra ID)
+        run: $TF init -input=false
+      - name: terraform plan (read-only, no lock)
+        run: |
+          set +e
+          $TF plan -lock=false -input=false -no-color -detailed-exitcode > plan.txt 2>&1
+          code=$?
+          set -e
+          { echo "### Persistent layer drift check"; echo '```'; tail -n 25 plan.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          case $code in
+            0) echo "No drift: Azure matches the code." ;;
+            2) echo "::error::Drift: Azure differs from the Terraform code (see the job summary)."; exit 1 ;;
+            *) cat plan.txt; exit $code ;;
+          esac

@@ -34,3 +34,51 @@ resource "azurerm_role_assignment" "aks_subnet_network_contributor" {
   role_definition_name = "Network Contributor"
   principal_id         = azurerm_user_assigned_identity.aks_control_plane.principal_id
 }
+
+# GitHub Actions -> Azure with OIDC (no stored secret). The drift workflow logs in as this identity:
+# GitHub issues a short-lived token for this repository, Entra ID trusts it through the federated
+# credentials below, and the identity can only READ (plan, never apply). No cost.
+data "azurerm_resource_group" "tfstate" {
+  name = "rg-portfolio-tfstate"
+}
+
+locals {
+  # Built from the resource group ID rather than a storage-account data source, which would try to
+  # list the account keys (a permission this read-only identity must not have).
+  tfstate_container_id = "${data.azurerm_resource_group.tfstate.id}/providers/Microsoft.Storage/storageAccounts/stved2278tf8842/blobServices/default/containers/tfstate"
+}
+
+resource "azurerm_user_assigned_identity" "github" {
+  name                = "id-${var.prefix}-github-plan"
+  location            = azurerm_resource_group.this.location
+  resource_group_name = azurerm_resource_group.this.name
+  tags                = var.tags
+}
+
+resource "azurerm_federated_identity_credential" "github_main" {
+  name                      = "github-main"
+  user_assigned_identity_id = azurerm_user_assigned_identity.github.id
+  audience                  = ["api://AzureADTokenExchange"]
+  issuer                    = "https://token.actions.githubusercontent.com"
+  subject                   = "repo:${var.github_repo}:ref:refs/heads/main" # scheduled + manual runs on main only
+}
+
+# Read the infrastructure this layer manages, and the state account (to see the role assignments there)
+resource "azurerm_role_assignment" "github_reader_persistent" {
+  scope                = azurerm_resource_group.this.id
+  role_definition_name = "Reader"
+  principal_id         = azurerm_user_assigned_identity.github.principal_id
+}
+
+resource "azurerm_role_assignment" "github_reader_tfstate_rg" {
+  scope                = data.azurerm_resource_group.tfstate.id
+  role_definition_name = "Reader"
+  principal_id         = azurerm_user_assigned_identity.github.principal_id
+}
+
+# Read the state file itself (data plane). The workflow plans with -lock=false, so no write is needed.
+resource "azurerm_role_assignment" "github_state_reader" {
+  scope                = local.tfstate_container_id
+  role_definition_name = "Storage Blob Data Reader"
+  principal_id         = azurerm_user_assigned_identity.github.principal_id
+}

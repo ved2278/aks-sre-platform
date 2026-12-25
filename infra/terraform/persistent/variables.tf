@@ -16,3 +16,8 @@ variable "tags" {
     layer   = "persistent"
   }
 }
+
+variable "github_repo" {
+  type    = string
+  default = "ved2278/aks-sre-platform"
+}
