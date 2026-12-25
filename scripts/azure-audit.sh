@@ -15,11 +15,11 @@ h "2. Resource groups (all)"
 q group list --query "[].{name:name, location:location, state:properties.provisioningState, tags:to_string(tags)}" -o table
 
 h "3. Every resource in the subscription (spot leftovers)"
-q resource list --query "sort_by([].{rg:resourceGroup, type:type, name:name}, &rg)" -o table
+q resource list --query "sort_by([].{rg:resourceGroup, resourceType:type, name:name}, &rg)" -o table   # 'type' is reserved in the CLI query
 
 h "4. Unattached, still-billing leftovers (expect none)"
 echo "-- public IPs without an attachment:";  q network public-ip list --query "[?ipConfiguration==null].{name:name, rg:resourceGroup, sku:sku.name}" -o table
-echo "-- managed disks not attached:";        q disk list --query "[?diskState=='Unattached'].{name:name, rg:resourceGroup, gb:diskSizeGb}" -o table
+echo "-- managed disks not attached:";        q resource list --resource-type Microsoft.Compute/disks --query "[?managedBy==null].{name:name, rg:resourceGroup}" -o table
 echo "-- NICs not attached:";                 q network nic list --query "[?virtualMachine==null && privateEndpoint==null].{name:name, rg:resourceGroup}" -o table
 
 h "5. Persistent network"
@@ -36,7 +36,7 @@ for id in $(az identity list --query "[].name" -o tsv 2>/dev/null); do
 done
 
 h "7. Terraform state storage ($SA)"
-q storage account show -n $SA -g $SARG --query "{httpsOnly:enableHttpsTrafficOnly, minTls:minimumTlsVersion, blobPublicAccess:allowBlobPublicAccess, sharedKeyAccess:allowSharedKeyAccess, publicNetwork:publicNetworkAccess, defaultAction:networkRuleSet.defaultAction, replication:sku.name}" -o table
+q storage account show -n $SA -g $SARG --query "{httpsOnly:enableHttpsTrafficOnly, minTls:minimumTlsVersion, blobPublicAccess:allowBlobPublicAccess, sharedKeyAccess:allowSharedKeyAccess || 'not set (enabled)', publicNetwork:publicNetworkAccess || 'not set (enabled)', defaultAction:networkRuleSet.defaultAction, replication:sku.name}" -o table
 q storage account blob-service-properties show -n $SA -g $SARG --query "{versioning:isVersioningEnabled, blobSoftDeleteDays:deleteRetentionPolicy.days, blobSoftDelete:deleteRetentionPolicy.enabled, containerSoftDelete:containerDeleteRetentionPolicy.enabled}" -o table
 echo "-- locks:"; q lock list -g $SARG --query "[].{name:name, level:level}" -o table
 
