@@ -25,7 +25,7 @@ spec:
         ui:
           message: ""    # canary game day (good release): any text here is a harmless new version
         faults:
-          error: false   # canary game day (bad release): true makes the new version fail some requests
+          error: true   # canary game day (bad release): true makes the new version fail some requests
         serviceMonitor:
           enabled: true
           interval: 15s
