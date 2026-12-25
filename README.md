@@ -105,14 +105,14 @@ terraform -chdir=infra/terraform/persistent init && terraform -chdir=infra/terra
 ./scripts/up.sh                 # AKS + Argo CD + all apps (~12 min)
 ./scripts/grafana.sh <your-ip>  # temporary Grafana address, reachable only from your IP
 ./scripts/grafana.sh off
-./scripts/uptime.sh             # how long the cluster has been up; warns after 2 hours
+./scripts/uptime.sh             # is the cluster billing, and for how long; warns after 2 hours, says UNKNOWN if it cannot check
 ./scripts/alert-timeline.sh 6h  # when each alert fired and resolved (for postmortems)
 ./scripts/netpol-check.sh       # NetworkPolicies: allowed paths work, everything else is blocked
 ./scripts/policy-report.sh      # Kyverno: which workloads break which admission policy
 ./scripts/policy-enforce-check.sh  # Kyverno: bad pods refused in all 4 managed namespaces
 ./scripts/grafana-azure-check.sh   # Workload Identity: Grafana -> Azure Monitor without a secret
 ./scripts/azure-audit.sh > azure-audit.txt   # read-only Azure review, IDs masked
-./scripts/down.sh               # destroy the cluster; billing stops
+./scripts/down.sh               # drain user nodes, destroy the cluster, verify the state is empty; billing stops
 ```
 
 ## Repository layout
