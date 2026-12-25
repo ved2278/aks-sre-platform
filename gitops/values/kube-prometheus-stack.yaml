@@ -78,7 +78,21 @@ grafana:
   resources:
     requests: { cpu: 50m, memory: 192Mi }
     limits: { memory: 384Mi }
+  # Workload Identity: the webhook projects a service-account token into pods with this label;
+  # Grafana exchanges it for an Entra ID token (identity + federated credential in Terraform).
+  podLabels: { azure.workload.identity/use: "true" }
+  envFromSecrets:
+    - { name: grafana-azure, optional: true }   # AZURE_CLIENT_ID, AZURE_SUBSCRIPTION_ID (scripts/grafana-azure-secret.sh)
+  grafana.ini:
+    azure:
+      workload_identity_enabled: true
   additionalDataSources:
+    - name: Azure Monitor
+      type: grafana-azure-monitor-datasource
+      uid: azure-monitor
+      jsonData:
+        azureAuthType: workloadidentity
+        subscriptionId: $AZURE_SUBSCRIPTION_ID   # expanded by Grafana from the pod environment
     - name: Loki
       type: loki
       uid: loki

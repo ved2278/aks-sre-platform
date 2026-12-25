@@ -118,3 +118,28 @@ resource "azurerm_kubernetes_cluster_node_pool" "llm" {
   }
   tags = var.tags
 }
+
+# Workload Identity for Grafana: read Azure Monitor metrics with no stored secret.
+# The pod's Kubernetes service-account token is exchanged for an Entra ID token through this
+# federated credential. Everything here lives and dies with the cluster resource group (no cost).
+resource "azurerm_user_assigned_identity" "grafana" {
+  name                = "id-${var.prefix}-grafana"
+  location            = azurerm_resource_group.this.location
+  resource_group_name = azurerm_resource_group.this.name
+  tags                = var.tags
+}
+
+resource "azurerm_federated_identity_credential" "grafana" {
+  name                      = "grafana"
+  user_assigned_identity_id = azurerm_user_assigned_identity.grafana.id
+  audience                  = ["api://AzureADTokenExchange"]
+  issuer                    = azurerm_kubernetes_cluster.this.oidc_issuer_url
+  subject                   = "system:serviceaccount:observability:kps-grafana"
+}
+
+# Read-only, and only on the cluster's own resource group
+resource "azurerm_role_assignment" "grafana_monitoring_reader" {
+  scope                = azurerm_resource_group.this.id
+  role_definition_name = "Monitoring Reader"
+  principal_id         = azurerm_user_assigned_identity.grafana.principal_id
+}

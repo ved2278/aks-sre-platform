@@ -14,6 +14,7 @@ az aks get-credentials -g "$RG" -n "$NAME" --overwrite-existing
 kubelogin convert-kubeconfig -l azurecli
 kubectl get nodes -o wide
 ./scripts/alert-secret.sh   # Alertmanager Discord webhook (asks once, then reuses ~/.secrets)
+./scripts/grafana-azure-secret.sh   # client ID + subscription for Grafana's Workload Identity
 
 echo "Installing Argo CD..."
 helm repo add argo https://argoproj.github.io/argo-helm >/dev/null 2>&1 || true
