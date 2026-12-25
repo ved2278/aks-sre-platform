@@ -16,5 +16,5 @@ spec:
     namespace: kyverno
   syncPolicy:
     automated: { prune: true, selfHeal: true }
-    syncOptions: [SkipDryRunOnMissingResource=true]   # ClusterPolicy CRD arrives with the kyverno app
+    syncOptions: [SkipDryRunOnMissingResource=true]   # ValidatingPolicy CRD arrives with the kyverno app
     retry: { limit: 10, backoff: { duration: 30s, factor: 1, maxDuration: 30s } }

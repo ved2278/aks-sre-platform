@@ -11,7 +11,7 @@ echo "== 1. Pod spec (names only)"
 kubectl -n $NS get pod "$POD" -o jsonpath='{range .spec.containers[?(@.name=="grafana")].env[*]}{.name}{"\n"}{end}' | grep -E '^AZURE_' | sort | sed 's/^/   env: /'
 kubectl -n $NS get pod "$POD" -o jsonpath='{range .spec.containers[?(@.name=="grafana")].envFrom[*]}{.secretRef.name}{"\n"}{end}' | sed 's/^/   envFrom secret: /'
 kubectl -n $NS get pod "$POD" -o jsonpath='{.spec.volumes[*].name}' | tr ' ' '\n' | grep -i azure | sed 's/^/   token volume: /'
-kubectl -n $NS get pod "$POD" -o yaml | grep -q AZURE_CLIENT_SECRET && echo "   FAIL: a client secret is configured" || echo "   no AZURE_CLIENT_SECRET anywhere in the pod spec (good)"
+grep -q AZURE_CLIENT_SECRET <<<"$(kubectl -n $NS get pod "$POD" -o yaml)" && echo "   FAIL: a client secret is configured" || echo "   no AZURE_CLIENT_SECRET anywhere in the pod spec (good)"
 PW=$(kubectl -n $NS get secret kps-grafana -o jsonpath='{.data.admin-password}' | base64 -d)
 kubectl -n $NS port-forward "pod/$POD" 3300:3000 >/dev/null 2>&1 & PF=$!; sleep 4
 echo "== 2. Data source health"

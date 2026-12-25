@@ -19,7 +19,7 @@ Everything is code: the cluster comes up with one command, every change goes thr
 | **Secure AKS** | Free tier, Azure CNI Overlay + **Cilium**, **Entra ID + Azure RBAC** sign-in, local accounts disabled, Workload Identity + OIDC, ephemeral OS disks, system pool isolated with `CriticalAddonsOnly`. **Default-deny NetworkPolicies** in the workload namespaces (`demo`, `llm`) and ingress lockdown for the platform namespaces (`observability`, `argocd`), enforced by Cilium. |
 | **GitOps** | **Argo CD** app-of-apps. Nothing is `kubectl apply`'d by hand; every change, including breaking and fixing production, is a commit. |
 | **Observability** | Prometheus, Alertmanager, Grafana, **Loki** and **Grafana Alloy** (logs), all deployed by Argo CD with pinned chart versions. Critical SLO alerts are sent to **Discord**. |
-| **SLOs** | Availability **99.5%** and latency **99% < 250 ms** for the demo service, with **multi-window, multi-burn-rate alerts** (Google SRE Workbook). Rules checked with `promtool`. |
+| **SLOs** | Availability **99.5%** and latency **99% < 250 ms** for the demo service, with **multi-window, multi-burn-rate alerts** (Google SRE Workbook). Rules checked with `promtool`, and unit tests prove each page fires on a 10% error rate (or 50% slow requests) and stays quiet when healthy. |
 | **Incident practice** | Fault injection through Git, alert → runbook → `git revert`, and a blameless postmortem. |
 | **Cost control** | ~₹37/hour while running, ₹0 when off. Monthly Azure budget with alerts at 50/80/100% and forecast. |
 
@@ -30,18 +30,24 @@ flowchart LR
   dev["Engineer<br/>(Cloud Shell)"] -- "git push" --> gh["GitHub<br/>ved2278/aks-sre-platform"]
   dev -- "scripts/up.sh · down.sh" --> tf["Terraform"]
   tf -- "state (Entra ID auth)" --> st[("Azure Storage<br/>tfstate")]
-  tf --> pers["Persistent layer (₹0)<br/>VNet · subnet · identity"]
+  tf --> pers["Persistent layer (₹0)<br/>VNet · subnet · identities"]
   tf --> aks["AKS 'aks-sre' (ephemeral)<br/>system: 1× D2ds_v4<br/>apps: 1× D4ds_v4"]
   pers --- aks
   gh -- "pull" --> argo
+  gha["GitHub Actions<br/>validate · daily drift"] -- "OIDC, read-only<br/>(no secret)" --> st
+  gha -. "terraform plan" .-> pers
 
   subgraph aks_in["Inside AKS"]
+    kyv["Kyverno<br/>5 policies, Enforce"]
     argo["Argo CD<br/>app-of-apps"] --> obs["observability<br/>Prometheus · Alertmanager<br/>Grafana · Loki · Alloy"]
     argo --> demo["demo<br/>podinfo ×2 · loadgen"]
     argo --> slo["SLO rules +<br/>dashboard"]
+    argo --> kyv
     demo -- "metrics" --> obs
     demo -- "logs" --> obs
   end
+  obs -- "Workload Identity<br/>(no secret)" --> azm["Azure Monitor"]
+  obs -- "critical SLO alerts" --> disc["Discord"]
 ```
 
 ## SLOs
@@ -51,12 +57,12 @@ flowchart LR
 | Availability | 99.5% of requests are non-5xx | 0.5% of requests | `http_requests_total` by status |
 | Latency | 99% of requests finish in < 250 ms | 1% of requests | `http_request_duration_seconds` histogram |
 
-| Alert | Fires when | Severity |
+| Alert | Fires when | Severity (label) → where it goes |
 |---|---|---|
-| `PodinfoAvailabilityBudgetFastBurn` | 1h **and** 5m error ratio > 14.4× budget (2% of the monthly budget in 1 hour) | page |
-| `PodinfoAvailabilityBudgetMediumBurn` | 6h **and** 30m > 6× budget | page |
-| `PodinfoAvailabilityBudgetSlowBurn` | 1d **and** 2h > 3× budget | ticket |
-| `PodinfoLatencyBudgetFastBurn` | 1h **and** 5m slow ratio > 14.4× budget | page |
+| `PodinfoAvailabilityBudgetFastBurn` | 1h **and** 5m error ratio > 14.4× budget (2% of the monthly budget in 1 hour) | `critical` → Discord |
+| `PodinfoAvailabilityBudgetMediumBurn` | 6h **and** 30m > 6× budget | `critical` → Discord |
+| `PodinfoAvailabilityBudgetSlowBurn` | 1d **and** 2h > 3× budget | `warning` → not routed (dashboard only) |
+| `PodinfoLatencyBudgetFastBurn` | 1h **and** 5m slow ratio > 14.4× budget | `critical` → Discord |
 
 Rules: [`gitops/manifests/slo/podinfo-slo-rules.yaml`](gitops/manifests/slo/podinfo-slo-rules.yaml) · Runbook: [`docs/runbooks/podinfo-availability.md`](docs/runbooks/podinfo-availability.md)
 
@@ -64,9 +70,7 @@ Rules: [`gitops/manifests/slo/podinfo-slo-rules.yaml`](gitops/manifests/slo/podi
 
 10% errors were injected **through a Git commit**; the fast-burn alert fired; the fault was removed with **`git revert`**.
 
-| Before | During | After |
-|---|---|---|
-| ![before](docs/images/slo-before.png) | ![during](docs/images/slo-during.png) | ![after](docs/images/slo-after.png) |
+Dashboard screenshots from the incident were not kept; the measured values below come from Prometheus during the run.
 
 Measured during the incident: availability (1h) **91.378%** against a 99.5% objective, burn rate **17.24×** against a 14.4× page threshold, latency SLO unaffected (100% < 250 ms).
 Full write-up: [postmortem](docs/postmortems/2026-12-22-podinfo-error-budget-burn.md).
@@ -107,6 +111,7 @@ terraform -chdir=infra/terraform/persistent init && terraform -chdir=infra/terra
 ./scripts/policy-report.sh      # Kyverno: which workloads break which admission policy
 ./scripts/policy-enforce-check.sh  # Kyverno: bad pods refused in all 4 managed namespaces
 ./scripts/grafana-azure-check.sh   # Workload Identity: Grafana -> Azure Monitor without a secret
+./scripts/azure-audit.sh > azure-audit.txt   # read-only Azure review, IDs masked
 ./scripts/down.sh               # destroy the cluster; billing stops
 ```
 
@@ -121,7 +126,7 @@ gitops/values/               Helm values (Prometheus stack, Loki, Alloy)
 gitops/manifests/            SLO rules, Grafana dashboard, synthetic traffic
 docs/runbooks/               Alert runbooks
 docs/postmortems/            Incident write-ups
-scripts/                     up / down / env / grafana / aks-token / alert-secret / uptime / alert-timeline / netpol-check / policy-report / policy-enforce-check / grafana-azure-*
+scripts/                     up / down / env / grafana / aks-token / alert-secret / uptime / alert-timeline / netpol-check / policy-report / policy-enforce-check / grafana-azure-* / azure-audit
 .github/workflows/           validate: terraform fmt + validate, YAML, promtool
 ```
 

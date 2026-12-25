@@ -1,0 +1,73 @@
+# promtool unit tests for the podinfo SLO rules. CI extracts the rules from the PrometheusRule object
+# into podinfo-slo.yaml next to this file, then runs: promtool test rules podinfo-slo-test.yaml
+rule_files: [podinfo-slo.yaml]
+evaluation_interval: 30s
+
+tests:
+  # 10% of requests fail (20x the 0.5% budget): the fast-burn page fires; latency stays healthy.
+  - interval: 30s
+    input_series:
+      - series: 'http_requests_total{namespace="demo",status="200"}'
+        values: '0+27x150'
+      - series: 'http_requests_total{namespace="demo",status="500"}'
+        values: '0+3x150'
+      - series: 'http_request_duration_seconds_bucket{namespace="demo",le="0.25"}'
+        values: '0+30x150'
+      - series: 'http_request_duration_seconds_count{namespace="demo"}'
+        values: '0+30x150'
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: PodinfoAvailabilityBudgetFastBurn
+        exp_alerts:
+          - exp_labels: { severity: critical, slo: podinfo-availability }
+            exp_annotations:
+              summary: "podinfo is burning its availability error budget 14x too fast"
+              description: "5xx ratio 10% over 1h (SLO 99.5%). At this rate the 30-day budget is gone in ~2 days."
+              runbook_url: https://github.com/ved2278/aks-sre-platform/blob/main/docs/runbooks/podinfo-availability.md
+      - eval_time: 70m
+        alertname: PodinfoLatencyBudgetFastBurn
+        exp_alerts: []
+    promql_expr_test:
+      - expr: slo:podinfo_errors:ratio_rate5m
+        eval_time: 70m
+        exp_samples:
+          - labels: 'slo:podinfo_errors:ratio_rate5m'
+            value: 0.1
+
+  # Healthy service, no 5xx series at all: the "or vector(0)" keeps the ratio at 0 and nothing fires.
+  - interval: 30s
+    input_series:
+      - series: 'http_requests_total{namespace="demo",status="200"}'
+        values: '0+30x150'
+      - series: 'http_request_duration_seconds_bucket{namespace="demo",le="0.25"}'
+        values: '0+30x150'
+      - series: 'http_request_duration_seconds_count{namespace="demo"}'
+        values: '0+30x150'
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: PodinfoAvailabilityBudgetFastBurn
+        exp_alerts: []
+    promql_expr_test:
+      - expr: slo:podinfo_errors:ratio_rate1h
+        eval_time: 70m
+        exp_samples:
+          - labels: 'slo:podinfo_errors:ratio_rate1h'
+            value: 0
+
+  # Half the requests are slower than 250 ms (50x the 1% budget): the latency page fires.
+  - interval: 30s
+    input_series:
+      - series: 'http_requests_total{namespace="demo",status="200"}'
+        values: '0+30x150'
+      - series: 'http_request_duration_seconds_bucket{namespace="demo",le="0.25"}'
+        values: '0+15x150'
+      - series: 'http_request_duration_seconds_count{namespace="demo"}'
+        values: '0+30x150'
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: PodinfoLatencyBudgetFastBurn
+        exp_alerts:
+          - exp_labels: { severity: critical, slo: podinfo-latency }
+            exp_annotations:
+              summary: "podinfo requests slower than 250ms are burning the latency budget 14x too fast"
+              runbook_url: https://github.com/ved2278/aks-sre-platform/blob/main/docs/runbooks/podinfo-availability.md
