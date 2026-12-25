@@ -22,10 +22,13 @@ jobs:
     defaults:
       run: { working-directory: infra/terraform/persistent }
     env:
-      # Terraform reuses the Azure CLI session that azure/login opened with the OIDC token
-      # (the same way it runs in Cloud Shell). No secret, no managed identity.
-      ARM_USE_CLI: "true"
+      # Terraform (provider and backend) exchanges the GitHub OIDC token itself; Terraform cannot reuse
+      # an Azure CLI session that belongs to a service principal. azure/login above is only for the
+      # quick access check, which fails with a readable error if the trust or a role is missing.
+      ARM_USE_OIDC: "true"
       ARM_USE_AZUREAD: "true"
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
       ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       TF_IN_AUTOMATION: "true"
     steps:
@@ -48,7 +51,7 @@ jobs:
           terraform_wrapper: false
       - name: terraform init (state read over Entra ID)
         timeout-minutes: 3
-        run: terraform init -input=false
+        run: terraform init -input=false -backend-config=use_oidc=true
       - name: terraform plan (read-only, no lock)
         timeout-minutes: 5
         run: |
