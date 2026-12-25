@@ -22,12 +22,23 @@ spec:
         securityContext:
           allowPrivilegeEscalation: false
           capabilities: { drop: [ALL] }
+        ui:
+          message: ""    # canary game day (good release): any text here is a harmless new version
+        faults:
+          error: false   # canary game day (bad release): true makes the new version fail some requests
         serviceMonitor:
           enabled: true
           interval: 15s
   destination:
     server: https://kubernetes.default.svc
     namespace: demo
+  # The Rollout in gitops/manifests/podinfo-rollout runs the pods and scales this Deployment to 0;
+  # Argo CD must not scale it back up.
+  ignoreDifferences:
+    - group: apps
+      kind: Deployment
+      name: podinfo
+      jsonPointers: [/spec/replicas]
   syncPolicy:
     automated: { prune: true, selfHeal: true }
-    syncOptions: [CreateNamespace=true]
+    syncOptions: [CreateNamespace=true, RespectIgnoreDifferences=true]
