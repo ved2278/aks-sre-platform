@@ -1,0 +1,10 @@
+# Argo Rollouts controller: canary releases for podinfo with Prometheus-based automatic rollback
+# (gitops/manifests/podinfo-rollout). One replica is enough for a demo; the dashboard stays off.
+controller:
+  replicas: 1
+  nodeSelector: { workload: apps }
+  resources:
+    requests: { cpu: 20m, memory: 64Mi }
+    limits: { memory: 256Mi }
+dashboard:
+  enabled: false

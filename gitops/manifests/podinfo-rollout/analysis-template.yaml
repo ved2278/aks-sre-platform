@@ -1,0 +1,25 @@
+# SLO-based canary check: the 5xx ratio of the canary pods only (pods of the latest ReplicaSet),
+# measured by the same Prometheus that evaluates the podinfo SLO. Fails above 1% twice in a row
+# (failureLimit 1). The SLO itself allows 0.5% errors over 30 days; a canary at 1% for minutes is
+# already clearly worse than the stable version, which serves ~0%.
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: podinfo-canary-errors
+  namespace: demo
+spec:
+  args:
+    - name: canary-hash
+  metrics:
+    - name: canary-5xx-ratio
+      initialDelay: 60s        # let the new pods take traffic and be scraped first
+      interval: 60s
+      failureLimit: 1
+      successCondition: result[0] <= 0.01
+      provider:
+        prometheus:
+          address: http://kps-kube-prometheus-stack-prometheus.observability.svc.cluster.local:9090
+          query: |
+            (sum(rate(http_requests_total{namespace="demo",pod=~"podinfo-{{args.canary-hash}}-.*",status=~"5.."}[2m])) or vector(0))
+            /
+            sum(rate(http_requests_total{namespace="demo",pod=~"podinfo-{{args.canary-hash}}-.*"}[2m]))

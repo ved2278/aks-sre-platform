@@ -112,9 +112,33 @@ terraform -chdir=infra/terraform/persistent init && terraform -chdir=infra/terra
 ./scripts/policy-enforce-check.sh  # Kyverno: bad pods refused in all 4 managed namespaces
 ./scripts/appproject-check.sh   # Argo CD: workload apps confined to demo/llm; a probe aimed at kube-system is rejected
 ./scripts/deadman-check.sh      # dead-man's switch: Watchdog reaches healthchecks.io and the check is up
+./scripts/canary-check.sh       # Argo Rollouts: controller up, podinfo Rollout stable, analysis query has data
+./scripts/canary-watch.sh       # follow a canary release until it finishes or rolls back
 ./scripts/grafana-azure-check.sh   # Workload Identity: Grafana -> Azure Monitor without a secret
 ./scripts/azure-audit.sh > azure-audit.txt   # read-only Azure review, IDs masked
 ./scripts/down.sh               # drain user nodes, destroy the cluster, verify the state is empty; billing stops
+```
+
+### Canary releases with automatic rollback
+
+podinfo is released by **Argo Rollouts** (`gitops/manifests/podinfo-rollout/`): every change to its
+pod template in Git goes out as a canary, 25% → 50% → 75% → 100% of the 4 pods with pauses in between.
+In the background, an `AnalysisTemplate` asks Prometheus for the 5xx ratio of the **canary pods only**;
+above 1% twice in a row, Argo Rollouts aborts and moves all traffic back to the stable version by itself.
+The query is unit-tested with promtool in CI (`gitops/tests/prometheus/canary-analysis-test.yaml`).
+
+```bash
+./scripts/canary-check.sh                                   # all PASS before starting
+# Bad release: the new version fails part of its requests (podinfo's built-in random errors)
+sed -i 's/error: false   # canary/error: true   # canary/' gitops/apps/podinfo.yaml
+git commit -qam "game day: bad podinfo release" && git push -q
+./scripts/canary-watch.sh                                   # expect: analysis Failed, rolled back automatically
+git revert --no-edit HEAD && git push -q                    # back to the stable version
+# Good release: a harmless change passes every step
+sed -i 's/message: ""    # canary/message: "canary v2"    # canary/' gitops/apps/podinfo.yaml
+git commit -qam "game day: good podinfo release" && git push -q
+./scripts/canary-watch.sh                                   # expect: Release finished (about 9 min)
+git revert --no-edit HEAD && git push -q
 ```
 
 ### Dead-man's switch (optional, free)
@@ -146,7 +170,7 @@ gitops/values/               Helm values (Prometheus stack, Loki, Alloy)
 gitops/manifests/            SLO rules, Grafana dashboard, synthetic traffic
 docs/runbooks/               Alert runbooks
 docs/postmortems/            Incident write-ups
-scripts/                     up / down / env / grafana / aks-token / alert-secret / uptime / alert-timeline / netpol-check / policy-report / policy-enforce-check / appproject-check / deadman-* / grafana-azure-* / azure-audit
+scripts/                     up / down / env / grafana / aks-token / alert-secret / uptime / alert-timeline / netpol-check / policy-report / policy-enforce-check / appproject-check / deadman-* / canary-* / grafana-azure-* / azure-audit
 .github/workflows/           validate: terraform fmt + validate, YAML, promtool
 ```
 

@@ -1,0 +1,20 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: podinfo-rollout
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  project: workloads
+  source:
+    repoURL: https://github.com/ved2278/aks-sre-platform.git
+    targetRevision: main
+    path: gitops/manifests/podinfo-rollout
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: demo
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: [SkipDryRunOnMissingResource=true]   # Rollout CRDs arrive with the argo-rollouts app
+    retry: { limit: 10, backoff: { duration: 30s, factor: 1, maxDuration: 30s } }

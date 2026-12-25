@@ -1,0 +1,29 @@
+# promtool unit tests for the canary analysis query (gitops/manifests/podinfo-rollout/analysis-template.yaml).
+# CI turns the query into a recording rule in podinfo-canary-errors.yaml, with {{args.canary-hash}}
+# replaced by the literal "canary-hash". Proves: the ratio counts the canary pods only, and a canary
+# with 11% 5xx (>1%, fails) is told apart from a healthy one (0%, passes).
+rule_files: [podinfo-canary-errors.yaml]
+evaluation_interval: 30s
+tests:
+  - name: bad canary, healthy stable pods
+    interval: 30s
+    input_series:
+      - series: 'http_requests_total{namespace="demo",pod="podinfo-canary-hash-a1b2c",status="200"}'
+        values: '0+89x10'
+      - series: 'http_requests_total{namespace="demo",pod="podinfo-canary-hash-a1b2c",status="500"}'
+        values: '0+11x10'
+      - series: 'http_requests_total{namespace="demo",pod="podinfo-5d8f7c9b4-s1t2u",status="200"}'
+        values: '0+300x10'
+    promql_expr_test:
+      - expr: analysis:canary_5xx_ratio
+        eval_time: 5m
+        exp_samples: [ { labels: 'analysis:canary_5xx_ratio', value: 0.11 } ]
+  - name: healthy canary
+    interval: 30s
+    input_series:
+      - series: 'http_requests_total{namespace="demo",pod="podinfo-canary-hash-a1b2c",status="200"}'
+        values: '0+100x10'
+    promql_expr_test:
+      - expr: analysis:canary_5xx_ratio
+        eval_time: 5m
+        exp_samples: [ { labels: 'analysis:canary_5xx_ratio', value: 0 } ]

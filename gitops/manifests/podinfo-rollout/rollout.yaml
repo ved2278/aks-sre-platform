@@ -1,0 +1,39 @@
+# Canary releases for podinfo. The Helm chart (gitops/apps/podinfo.yaml) still owns the Deployment
+# template; this Rollout takes over its pods (workloadRef) and scales the Deployment to 0 once healthy.
+# Any change to the pod template in Git (image, flags, values) is released as a canary:
+#   25% -> 3 min -> 50% -> 3 min -> 75% -> 2 min -> 100%
+# with background analysis on the canary pods only. If their 5xx ratio goes above 1%, Argo Rollouts
+# aborts and sends all traffic back to the stable pods by itself. Weights are replica-based (no service
+# mesh): 4 replicas, so each step moves one pod.
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: podinfo
+  namespace: demo
+spec:
+  replicas: 4
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels: { app.kubernetes.io/name: podinfo }
+  workloadRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: podinfo
+    scaleDown: onsuccess
+  strategy:
+    canary:
+      analysis:
+        templates:
+          - templateName: podinfo-canary-errors
+        startingStep: 1          # start once the first canary pod takes traffic
+        args:
+          - name: canary-hash
+            valueFrom:
+              podTemplateHashValue: Latest
+      steps:
+        - setWeight: 25
+        - pause: { duration: 3m }
+        - setWeight: 50
+        - pause: { duration: 3m }
+        - setWeight: 75
+        - pause: { duration: 2m }
