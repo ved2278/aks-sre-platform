@@ -111,10 +111,29 @@ terraform -chdir=infra/terraform/persistent init && terraform -chdir=infra/terra
 ./scripts/policy-report.sh      # Kyverno: which workloads break which admission policy
 ./scripts/policy-enforce-check.sh  # Kyverno: bad pods refused in all 4 managed namespaces
 ./scripts/appproject-check.sh   # Argo CD: workload apps confined to demo/llm; a probe aimed at kube-system is rejected
+./scripts/deadman-check.sh      # dead-man's switch: Watchdog reaches healthchecks.io and the check is up
 ./scripts/grafana-azure-check.sh   # Workload Identity: Grafana -> Azure Monitor without a secret
 ./scripts/azure-audit.sh > azure-audit.txt   # read-only Azure review, IDs masked
 ./scripts/down.sh               # drain user nodes, destroy the cluster, verify the state is empty; billing stops
 ```
+
+### Dead-man's switch (optional, free)
+
+Discord only hears about alerts that fire. If Prometheus or Alertmanager itself dies, nothing fires.
+The always-firing `Watchdog` alert is therefore routed to a [healthchecks.io](https://healthchecks.io) check
+(`gitops/manifests/slo/deadman-alertmanagerconfig.yaml`) about every 5 minutes; when the pings stop,
+healthchecks.io emails you. `down.sh` pauses the check before a planned teardown, and the first ping
+after `up.sh` resumes it. Without the files below, `up.sh` skips it and Alertmanager runs unchanged.
+
+1. On healthchecks.io (free plan) add a check with **Period 5 minutes** and **Grace 5 minutes**.
+2. Under project **Settings → API Access**, create a **read-write** API key (used only to pause, resume-check and read status).
+3. In Cloud Shell, store both without echoing them (never in Git):
+   ```bash
+   mkdir -p ~/.secrets && chmod 700 ~/.secrets
+   read -rsp "Ping URL (https://hc-ping.com/<uuid>): " U; echo; printf '%s' "$U" > ~/.secrets/healthchecks-ping-url; unset U
+   read -rsp "API key: " K; echo; printf '%s' "$K" > ~/.secrets/healthchecks-api-key; unset K
+   chmod 600 ~/.secrets/healthchecks-*
+   ```
 
 ## Repository layout
 
@@ -127,7 +146,7 @@ gitops/values/               Helm values (Prometheus stack, Loki, Alloy)
 gitops/manifests/            SLO rules, Grafana dashboard, synthetic traffic
 docs/runbooks/               Alert runbooks
 docs/postmortems/            Incident write-ups
-scripts/                     up / down / env / grafana / aks-token / alert-secret / uptime / alert-timeline / netpol-check / policy-report / policy-enforce-check / appproject-check / grafana-azure-* / azure-audit
+scripts/                     up / down / env / grafana / aks-token / alert-secret / uptime / alert-timeline / netpol-check / policy-report / policy-enforce-check / appproject-check / deadman-* / grafana-azure-* / azure-audit
 .github/workflows/           validate: terraform fmt + validate, YAML, promtool
 ```
 
