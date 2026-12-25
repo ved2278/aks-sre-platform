@@ -17,6 +17,9 @@ if az aks show -g "$RG" -n aks-sre -o none 2>/dev/null; then
   done
 fi
 
+# 2a. Pause the optional dead-man's switch, or healthchecks.io reports the planned teardown as an outage.
+./scripts/deadman-pause.sh
+
 # 2. Refresh the storage token so the state save at the end is less likely to get a 401
 #    (a Cloud Shell token expired mid-destroy on 25 Dec 2026).
 az account get-access-token --resource https://storage.azure.com/ -o none

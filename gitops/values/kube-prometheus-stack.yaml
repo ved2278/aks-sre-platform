@@ -55,6 +55,12 @@ alertmanager:
     # Discord webhook URL, created at session start by scripts/alert-secret.sh (never in Git).
     # Mounted at /etc/alertmanager/secrets/alertmanager-discord/url
     secrets: [alertmanager-discord]
+    # Pick up AlertmanagerConfig objects labelled alertmanagerconfig=platform in this namespace
+    # (the dead-man's switch in gitops/manifests/slo). MatcherStrategy None: the Watchdog alert
+    # carries no namespace label, so the operator must not add a namespace matcher to the route.
+    alertmanagerConfigSelector:
+      matchLabels: { alertmanagerconfig: platform }
+    alertmanagerConfigMatcherStrategy: { type: None }
   # Notify Discord only for SLO alerts marked critical (fast/medium burn); everything else is dropped.
   config:
     route:

@@ -1,0 +1,28 @@
+# Dead-man's switch: kube-prometheus-stack's Watchdog alert is always firing while Prometheus and
+# Alertmanager work. This route sends it to a healthchecks.io check every ~5 minutes; if the pings
+# stop (Prometheus, Alertmanager or the whole cluster is down), healthchecks.io emails the owner.
+#
+# Optional by design: the ping URL lives only in Secret observability/alertmanager-deadman,
+# created by scripts/deadman-secret.sh from ~/.secrets/healthchecks-ping-url (never in Git).
+# Without that Secret the Prometheus operator rejects this object and Alertmanager runs unchanged.
+# down.sh pauses the check before destroying the cluster; the first ping after up.sh resumes it.
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: AlertmanagerConfig
+metadata:
+  name: deadman
+  namespace: observability
+  labels:
+    alertmanagerconfig: platform
+spec:
+  route:
+    receiver: healthchecks
+    matchers:
+      - { name: alertname, value: Watchdog, matchType: "=" }
+    groupWait: 0s
+    groupInterval: 1m
+    repeatInterval: 5m
+  receivers:
+    - name: healthchecks
+      webhookConfigs:
+        - urlSecret: { name: alertmanager-deadman, key: url }
+          sendResolved: false
