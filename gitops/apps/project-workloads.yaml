@@ -1,0 +1,28 @@
+# Argo CD project for the workload apps (podinfo, traffic, llm-platform).
+# Platform apps stay in "default". Workload apps may only:
+#   - pull from their own three sources,
+#   - deploy into the demo and llm namespaces,
+#   - create no cluster-scoped object except their Namespace (CreateNamespace=true).
+# So a bad commit in a workload repo cannot touch kube-system, observability, kyverno or argocd,
+# or create ClusterRoles, webhooks, CRDs or policies.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: workloads
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"   # exists before the apps that use it
+spec:
+  description: Demo and LLM workloads (least privilege)
+  sourceRepos:
+    - https://stefanprodan.github.io/podinfo
+    - https://github.com/ved2278/aks-sre-platform.git
+    - https://github.com/ved2278/llm-platform-k8s.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: demo
+    - server: https://kubernetes.default.svc
+      namespace: llm
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
