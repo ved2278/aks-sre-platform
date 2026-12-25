@@ -1,5 +1,5 @@
 # Validates the platform code on every push and pull request. Free: no Azure access needed.
-# terraform fmt + validate (no backend) · YAML parses · Prometheus rules pass promtool.
+# terraform fmt + validate (no backend) · YAML parses · Kyverno CLI tests · promtool check + unit tests · shellcheck.
 name: validate
 
 on:
@@ -43,3 +43,9 @@ jobs:
         run: python3 .github/scripts/extract_rules.py gitops/manifests /tmp/rules
       - name: promtool check rules
         run: docker run --rm -v /tmp/rules:/rules --entrypoint promtool prom/prometheus:v3.0.1 check rules $(cd /tmp/rules && ls | sed 's#^#/rules/#')
+      - name: promtool unit tests (SLO alerts fire, and stay quiet when healthy)
+        run: |
+          cp gitops/tests/prometheus/*-test.yaml /tmp/rules/
+          docker run --rm -v /tmp/rules:/rules -w /rules --entrypoint promtool prom/prometheus:v3.0.1 test rules $(cd /tmp/rules && ls *-test.yaml)
+      - name: shellcheck (warnings and errors)
+        run: shellcheck -S warning scripts/*.sh
