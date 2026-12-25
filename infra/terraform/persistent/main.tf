@@ -55,12 +55,14 @@ resource "azurerm_user_assigned_identity" "github" {
   tags                = var.tags
 }
 
+# GitHub's subject format includes the numeric owner and repo IDs, so a deleted-and-recreated repo
+# with the same name cannot reuse this trust. Scheduled + manual runs on main only.
 resource "azurerm_federated_identity_credential" "github_main" {
   name                      = "github-main"
   user_assigned_identity_id = azurerm_user_assigned_identity.github.id
   audience                  = ["api://AzureADTokenExchange"]
   issuer                    = "https://token.actions.githubusercontent.com"
-  subject                   = "repo:${var.github_repo}:ref:refs/heads/main" # scheduled + manual runs on main only
+  subject                   = "repo:${var.github_owner}@${var.github_owner_id}/${var.github_repo_name}@${var.github_repo_id}:ref:refs/heads/main"
 }
 
 # Read the infrastructure this layer manages, and the state account (to see the role assignments there)

@@ -17,7 +17,23 @@ variable "tags" {
   }
 }
 
-variable "github_repo" {
+# Public GitHub identifiers (not secrets), as they appear in the Actions OIDC token's subject claim
+variable "github_owner" {
   type    = string
-  default = "ved2278/aks-sre-platform"
+  default = "ved2278"
+}
+
+variable "github_owner_id" {
+  type    = string
+  default = "321864148"
+}
+
+variable "github_repo_name" {
+  type    = string
+  default = "aks-sre-platform"
+}
+
+variable "github_repo_id" {
+  type    = string
+  default = "1506710090"
 }
