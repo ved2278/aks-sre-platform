@@ -7,7 +7,7 @@ Everything is code: the cluster comes up with one command, every change goes thr
 
 > **Status (Dec 2026):** foundation, GitOps, observability and SLO alerting are done and demonstrated in a real incident ([postmortem](docs/postmortems/2026-12-22-podinfo-error-budget-burn.md)).
 > **Also runs [Project 2](https://github.com/ved2278/llm-platform-k8s):** a self-hosted LLM and RAG platform deployed by the same Argo CD onto an optional llm node pool.
-> Next: secure CI/CD for workloads, canary releases, chaos testing, cost visibility, and an AI incident agent ([roadmap](#roadmap)).
+> Next: secure CI/CD for workloads, chaos testing, cost visibility, and an AI incident agent ([roadmap](#roadmap)).
 
 ---
 
@@ -127,6 +127,10 @@ In the background, an `AnalysisTemplate` asks Prometheus for the 5xx ratio of th
 above 1% twice in a row, Argo Rollouts aborts and moves all traffic back to the stable version by itself.
 The query is unit-tested with promtool in CI (`gitops/tests/prometheus/canary-analysis-test.yaml`).
 
+**Measured on 26 Dec 2026:** bad release → canary 5xx at 9.5% and 14.4% → aborted automatically about
+2 minutes after the first canary pod took traffic (1 of 4 pods exposed, no human action). Good release →
+all steps passed in 7 minutes, analysis `Successful`, new version promoted to stable.
+
 ```bash
 ./scripts/canary-check.sh                                   # all PASS before starting
 # Bad release: the new version fails part of its requests (podinfo's built-in random errors)
@@ -137,7 +141,7 @@ git revert --no-edit HEAD && git push -q                    # back to the stable
 # Good release: a harmless change passes every step
 sed -i 's/message: ""    # canary/message: "canary v2"    # canary/' gitops/apps/podinfo.yaml
 git commit -qam "game day: good podinfo release" && git push -q
-./scripts/canary-watch.sh                                   # expect: Release finished (about 9 min)
+./scripts/canary-watch.sh                                   # expect: Release finished (about 7 min)
 git revert --no-edit HEAD && git push -q
 ```
 
@@ -182,6 +186,7 @@ scripts/                     up / down / env / grafana / aks-token / alert-secre
 - **Quota**: the trial subscription has 0 vCPU quota for Dv5/Dsv5 and ARM families; chose Dv4 sizes at the same price.
 - **Teardown took 25 minutes**: AKS drained the apps node pool slowly during the pool delete (20 min 22 s and 20 min 26 s). A manual `kubectl drain` proved Kyverno was not blocking evictions (the only wait was AKS's own metrics-server PodDisruptionBudget). `down.sh` now drains user nodes first: pool delete **22–24 s**, whole teardown about 6.5 min, verified in 3 sessions on 25 Dec 2026.
 - **`uptime.sh` said "nothing is billing" while the cluster ran**: it treated every `az` error (an expired Cloud Shell login, a missing field) as "not found". Now only Azure's own not-found answer counts; anything else prints UNKNOWN and exits 2. Verified live: correct age while up, exit 0 after teardown, login hint when signed out.
+- **`canary-watch.sh` reported "Release finished" for a release that had not started**: it was run right after the push, before Argo CD applied the commit, so it saw the old version Healthy and exited. It now waits for a new pod-template hash and only reports success when the stable version has changed.
 - **Destroy succeeded but the state save failed (401)**: the Cloud Shell token expired mid-destroy, leaving a stale lock and 7 deleted resources in state. Recovered with `force-unlock` + `state push errored.tfstate`; `down.sh` now refreshes the token first, prints the recovery steps if the save fails, and fails unless the state is empty.
 
 ## Roadmap
@@ -205,7 +210,7 @@ scripts/                     up / down / env / grafana / aks-token / alert-secre
 - [x] **Safe teardown**: `down.sh` pre-drains, checks the state is empty and explains recovery; `uptime.sh` never reports "nothing is billing" when it cannot check (see Problems solved)
 - [ ] Egress NetworkPolicies for `observability`/`argocd`: deferred on purpose. They need Discord, healthchecks.io, Azure and GitHub, and plain NetworkPolicy can only allow IP ranges, so the rule would be "443 anywhere" (little gain, real risk to scraping). Domain-based (FQDN) egress on AKS needs Advanced Container Networking Services, a paid per-node-hour add-on
 - [ ] Workload CI/CD with OIDC deploys (read-only drift check is done; Trivy + cosign are done in Project 2)
-- [ ] Argo Rollouts canary with SLO-based automatic rollback
+- [x] **Argo Rollouts canary with SLO-based automatic rollback** (see "Canary releases" above). **Verified live 26 Dec 2026:** a bad release (podinfo random errors) measured 9.5% and 14.4% 5xx on the canary pod and was rolled back automatically after about 2 minutes with 1 of 4 pods exposed; a good release passed 25% → 50% → 75% → 100% in 7 minutes and was promoted (analysis Successful)
 - [ ] Chaos Mesh experiments, Velero backup/restore, k6 load tests
 - [ ] OpenCost per-namespace cost dashboard
 - [ ] AI incident agent: reads alerts, logs and metrics read-only, proposes fixes as GitOps pull requests for human approval
