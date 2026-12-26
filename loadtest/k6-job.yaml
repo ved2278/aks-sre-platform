@@ -31,7 +31,7 @@ spec:
             - { name: STAGE_SECONDS, value: "120" }
           resources:
             requests: { cpu: 500m, memory: 256Mi }
-            limits: { memory: 1Gi }
+            limits: { memory: 1536Mi }   # 400 VUs at most (see k6-script.js)
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
