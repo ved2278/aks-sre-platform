@@ -1,0 +1,33 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: chaos-mesh
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  project: default
+  sources:
+    - repoURL: https://charts.chaos-mesh.org
+      chart: chaos-mesh
+      targetRevision: "2.8.10"
+      helm:
+        releaseName: chaos-mesh
+        valueFiles:
+          - $values/gitops/values/chaos-mesh.yaml
+    - repoURL: https://github.com/ved2278/aks-sre-platform.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: chaos-mesh
+  # The chart generates its TLS certificates (webhook and daemon mTLS) with Helm's genCA on every render.
+  # Without these ignores Argo CD would see new certificates on each refresh and self-heal would replace
+  # them, leaving running pods with certificates that no longer match. Keep what was installed first.
+  ignoreDifferences:
+    - { kind: Secret, jsonPointers: [/data] }
+    - { group: admissionregistration.k8s.io, kind: MutatingWebhookConfiguration, jqPathExpressions: ['.webhooks[]?.clientConfig.caBundle'] }
+    - { group: admissionregistration.k8s.io, kind: ValidatingWebhookConfiguration, jqPathExpressions: ['.webhooks[]?.clientConfig.caBundle'] }
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: [CreateNamespace=true, ServerSideApply=true, RespectIgnoreDifferences=true]   # the CRDs are too large for client-side apply

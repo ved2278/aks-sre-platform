@@ -42,3 +42,6 @@ spec:
   syncPolicy:
     automated: { prune: true, selfHeal: true }
     syncOptions: [CreateNamespace=true, RespectIgnoreDifferences=true]
+    managedNamespaceMetadata:
+      annotations:
+        chaos-mesh.org/inject: enabled   # the only namespace Chaos Mesh may target (see gitops/values/chaos-mesh.yaml)
