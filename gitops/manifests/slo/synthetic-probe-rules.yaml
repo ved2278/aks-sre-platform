@@ -1,0 +1,36 @@
+# Client-side latency SLI from the synthetic probe: share of probes that succeeded in under 250 ms
+# (the same target as the latency SLO). The server-side SLI cannot see network problems; this one can.
+# A probe gives 12 samples a minute, too few for burn-rate maths over hours, so this is a direct
+# symptom alert: more than 10% of probes slow or failing over 1 minute, for 30 s, pages via Discord.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: synthetic-probe
+  labels:
+    app.kubernetes.io/part-of: aks-sre-platform
+spec:
+  groups:
+    - name: synthetic-probe
+      rules:
+        - record: podinfo:synthetic_probe_good:ratio_1m
+          expr: |
+            avg_over_time(
+              (probe_success{job="podinfo-synthetic"} * (probe_duration_seconds{job="podinfo-synthetic"} < bool 0.25))[1m:5s]
+            )
+        - alert: PodinfoSyntheticLatencyHigh
+          expr: podinfo:synthetic_probe_good:ratio_1m < 0.9
+          for: 30s
+          labels:
+            severity: critical
+            slo: podinfo-synthetic-latency
+          annotations:
+            summary: "podinfo is slow as clients see it"
+            description: "Only {{ $value | humanizePercentage }} of synthetic probes succeeded in under 250 ms over 1 minute (alert below 90%). The server-side SLI may still look healthy: check the network path."
+        - alert: PodinfoSyntheticProbeMissing
+          expr: absent(probe_success{job="podinfo-synthetic"})
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "No synthetic probe results for podinfo"
+            description: "blackbox-exporter or its Probe is not producing probe_success; the client-side latency alert cannot fire."

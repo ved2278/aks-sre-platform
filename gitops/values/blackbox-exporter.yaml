@@ -1,0 +1,16 @@
+# Synthetic probe for podinfo: times requests from outside the pod, the way a client sees them
+# (DNS, TCP connect, network, server). The Probe and its alert are in gitops/manifests/slo/synthetic-probe*.yaml.
+# Added after the 27 Dec 2026 game day: 300 ms of network delay was invisible to podinfo's own latency metric.
+fullnameOverride: blackbox-exporter
+nodeSelector: { workload: apps }
+resources:
+  requests: { cpu: 10m, memory: 32Mi }
+  limits: { memory: 64Mi }
+config:
+  modules:
+    http_2xx:
+      prober: http
+      timeout: 4s
+      http:
+        preferred_ip_protocol: ip4
+        valid_status_codes: [200]

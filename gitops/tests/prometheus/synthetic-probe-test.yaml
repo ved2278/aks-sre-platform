@@ -1,0 +1,48 @@
+# promtool unit tests for the synthetic probe alert (gitops/manifests/slo/synthetic-probe-rules.yaml).
+# Probes every 5 s. Scenario "delay": from 2:00 to 3:30 one probe in four takes 600 ms (one of four pods
+# with 300 ms network delay, as in scripts/chaos.sh network-delay). Generated: 121 samples, 0 to 10 min.
+rule_files: [synthetic-probe.yaml]
+evaluation_interval: 5s
+tests:
+  - name: one pod in four slow for 90 s pages, and resolves afterwards
+    interval: 5s
+    input_series:
+      - series: 'probe_success{job="podinfo-synthetic"}'
+        values: '1x120'
+      - series: 'probe_duration_seconds{job="podinfo-synthetic"}'
+        values: '0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.6 0.01 0.01 0.01 0.6 0.01 0.01 0.01 0.6 0.01 0.01 0.01 0.6 0.01 0.01 0.01 0.6 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: PodinfoSyntheticLatencyHigh
+        exp_alerts: []
+      - eval_time: 195s      # 75 s into the fault (it fires from 50 s)
+        alertname: PodinfoSyntheticLatencyHigh
+        exp_alerts:
+          - exp_labels: { job: podinfo-synthetic, severity: critical, slo: podinfo-synthetic-latency }
+            exp_annotations:
+              summary: "podinfo is slow as clients see it"
+              description: "Only 75% of synthetic probes succeeded in under 250 ms over 1 minute (alert below 90%). The server-side SLI may still look healthy: check the network path."
+      - eval_time: 5m        # resolved about 25 s after the fault ends
+        alertname: PodinfoSyntheticLatencyHigh
+        exp_alerts: []
+  - name: healthy probes stay quiet; missing probes warn
+    interval: 5s
+    input_series:
+      - series: 'probe_success{job="podinfo-synthetic"}'
+        values: '1x60'
+      - series: 'probe_duration_seconds{job="podinfo-synthetic"}'
+        values: '0.01x60'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: PodinfoSyntheticLatencyHigh
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: PodinfoSyntheticProbeMissing
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: PodinfoSyntheticProbeMissing
+        exp_alerts:
+          - exp_labels: { job: podinfo-synthetic, severity: warning }
+            exp_annotations:
+              summary: "No synthetic probe results for podinfo"
+              description: "blackbox-exporter or its Probe is not producing probe_success; the client-side latency alert cannot fire."

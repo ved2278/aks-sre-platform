@@ -1,0 +1,18 @@
+# Probe podinfo through its Service every 5 s. blackbox_exporter opens a new connection for each probe,
+# so probes land on any of the pods, much as new users would.
+apiVersion: monitoring.coreos.com/v1
+kind: Probe
+metadata:
+  name: podinfo-synthetic
+  labels:
+    app.kubernetes.io/part-of: aks-sre-platform
+spec:
+  jobName: podinfo-synthetic
+  interval: 5s
+  scrapeTimeout: 4s
+  module: http_2xx
+  prober:
+    url: blackbox-exporter.observability.svc:9115
+  targets:
+    staticConfig:
+      static: [http://podinfo.demo.svc.cluster.local:9898/]
