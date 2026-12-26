@@ -25,4 +25,19 @@ helm upgrade --install argocd argo/argo-cd -n argocd --create-namespace \
   -f gitops/bootstrap/argocd-values.yaml --wait --timeout 10m
 kubectl apply -f gitops/root-app.yaml
 
+# Wait for the apps the game-day and check scripts need (on a new cluster Argo CD takes about 5-10
+# minutes; podinfo comes last because it waits for the Prometheus CRDs). Not fatal: those scripts check again.
+WANT="kube-prometheus-stack slo traffic podinfo podinfo-rollout argo-rollouts chaos-mesh blackbox-exporter"
+echo "Waiting for Argo CD to sync: $WANT (up to 12 min)..."
+for _ in $(seq 72); do
+  NOT=""
+  for a in $WANT; do
+    S=$(kubectl -n argocd get application "$a" -o jsonpath='{.status.sync.status}/{.status.health.status}' 2>/dev/null || echo missing)
+    [ "$S" = Synced/Healthy ] || NOT="$NOT $a=$S"
+  done
+  [ -z "$NOT" ] && { echo "Apps Synced/Healthy."; break; }
+  sleep 10
+done
+[ -z "$NOT" ] || echo "Still syncing after 12 min:$NOT"
+
 echo "Cluster is up and billing (about Rs 37/hour). Check with scripts/uptime.sh; run scripts/down.sh when you finish."

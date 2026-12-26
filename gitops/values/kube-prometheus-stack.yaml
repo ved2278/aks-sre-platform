@@ -43,6 +43,7 @@ prometheus:
     podMonitorSelectorNilUsesHelmValues: false
     ruleSelectorNilUsesHelmValues: false
     probeSelectorNilUsesHelmValues: false   # synthetic probe (gitops/manifests/slo/synthetic-probe.yaml)
+    scrapeConfigSelectorNilUsesHelmValues: false   # per-pod synthetic probe (synthetic-probe-pods.yaml)
     resources:
       requests: { cpu: 200m, memory: 512Mi }
       limits: { memory: 1536Mi }

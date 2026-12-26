@@ -112,14 +112,15 @@ else
   # Did client-side monitoring catch it? (synthetic probe, gitops/manifests/slo/synthetic-probe*.yaml)
   P=/api/v1/namespaces/observability/pods/prometheus-kps-kube-prometheus-stack-prometheus-0:9090/proxy
   pq() { kubectl get --raw "$P/api/v1/query?query=$(jq -rn --arg q "$1" '$q|@uri')" 2>/dev/null | jq -r '.data.result[0].value[1] // "none"'; }
-  LOW=$(pq 'min_over_time(podinfo:synthetic_probe_good:ratio_1m[6m])')
+  LOW=$(pq 'min(min_over_time(podinfo:synthetic_pod_probe_good:ratio_1m[6m]))')
+  SVC=$(pq 'min_over_time(podinfo:synthetic_probe_good:ratio_1m[6m])')
   FIRED=$(pq 'max_over_time(ALERTS{alertname="PodinfoSyntheticLatencyHigh",alertstate="firing"}[6m])')
   if [ "$FIRED" = 1 ]; then
-    echo "synthetic probe: lowest 1-min share under 250 ms $(awk -v v="$LOW" 'BEGIN{printf "%.0f%%", v*100}'); PodinfoSyntheticLatencyHigh FIRED (Discord)"
+    echo "synthetic probe: worst pod $(awk -v v="$LOW" 'BEGIN{printf "%.0f%%", v*100}') under 250 ms (Service probe $(awk -v v="$SVC" 'BEGIN{printf "%.0f%%", v*100}')); PodinfoSyntheticLatencyHigh FIRED (Discord)"
   elif [ "$LOW" = none ]; then
     echo "synthetic probe: no data (is the blackbox-exporter app synced?)"; VERDICT=FAIL
   else
-    echo "synthetic probe: lowest 1-min share under 250 ms $(awk -v v="$LOW" 'BEGIN{printf "%.0f%%", v*100}'), but the alert did NOT fire"; VERDICT=FAIL
+    echo "synthetic probe: worst pod $(awk -v v="$LOW" 'BEGIN{printf "%.0f%%", v*100}') under 250 ms, but the alert did NOT fire"; VERDICT=FAIL
   fi
   echo "== Verdict: $VERDICT (fault reached the client, the synthetic probe alerted, Chaos Mesh removed it after 90 s, recovery inside the SLO)"
   echo "   podinfo times its own handler, so network delay does not show in the server-side SLI;"
