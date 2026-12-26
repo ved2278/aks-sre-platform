@@ -165,6 +165,24 @@ so about **65% is idle**: the cost of one node per pool. A production cluster wo
 right-size requests. The cost rules are unit-tested with promtool
 (`gitops/tests/prometheus/cost-allocation-test.yaml`). Not included: load balancer, public IP, egress.
 
+### Load test (k6)
+
+How much traffic does podinfo handle inside its SLO? `scripts/loadtest.sh` runs
+[k6](https://k6.io) as a one-off Job in `demo` (`loadtest/k6-job.yaml`, script `loadtest/k6-script.js`):
+one stage per target rate (50, 100, 200, 400, 800 req/s by default, 2 minutes each, constant arrival rate so
+a slow server cannot hide by slowing the client down). Each stage is judged against the same targets as the SLO
+rules: p95 under 250 ms, under 1% failed, no dropped requests. The script prints k6's view (client side),
+Prometheus' view of the same windows (server side, the metric the SLO rules use, plus podinfo's CPU), the
+highest rate that passed, and any alert that fired. The k6 pod passes every Kyverno policy (tested in CI) and
+its NetworkPolicy allows only podinfo.
+
+```bash
+STAGES=50,100 STAGE_SECONDS=60 ./scripts/loadtest.sh   # quick check (~3 min)
+./scripts/loadtest.sh                                  # full run (~11 min)
+```
+
+Heavy stages may trip the latency burn-rate alerts in Discord: that is the SLO noticing the overload.
+
 ### Cost guard
 
 The cluster bills about ₹37/hour while it exists. A forgotten session on 26 Dec 2026 ran 7.5 hours idle
@@ -201,9 +219,10 @@ gitops/root-app.yaml         Argo CD app-of-apps entry point
 gitops/apps/                 One Argo CD Application per component
 gitops/values/               Helm values (Prometheus stack, Loki, Alloy)
 gitops/manifests/            SLO rules, Grafana dashboard, synthetic traffic
+loadtest/                    k6 load-test script and Job (run by scripts/loadtest.sh)
 docs/runbooks/               Alert runbooks
 docs/postmortems/            Incident write-ups
-scripts/                     up / down / env / grafana / aks-token / alert-secret / uptime / alert-timeline / netpol-check / policy-report / policy-enforce-check / appproject-check / deadman-* / canary-* / cost-check / grafana-azure-* / azure-audit
+scripts/                     up / down / env / grafana / aks-token / alert-secret / uptime / alert-timeline / netpol-check / policy-report / policy-enforce-check / appproject-check / deadman-* / canary-* / cost-check / loadtest / grafana-azure-* / azure-audit
 .github/workflows/           validate: terraform fmt + validate, YAML, promtool
 ```
 
@@ -240,7 +259,8 @@ scripts/                     up / down / env / grafana / aks-token / alert-secre
 - [ ] Egress NetworkPolicies for `observability`/`argocd`: deferred on purpose. They need Discord, healthchecks.io, Azure and GitHub, and plain NetworkPolicy can only allow IP ranges, so the rule would be "443 anywhere" (little gain, real risk to scraping). Domain-based (FQDN) egress on AKS needs Advanced Container Networking Services, a paid per-node-hour add-on
 - [ ] Workload CI/CD with OIDC deploys (read-only drift check is done; Trivy + cosign are done in Project 2)
 - [x] **Argo Rollouts canary with SLO-based automatic rollback** (see "Canary releases" above). **Verified live 26 Dec 2026:** a bad release (podinfo random errors) measured 9.5% and 14.4% 5xx on the canary pod and was rolled back automatically after about 2 minutes with 1 of 4 pods exposed; a good release passed 25% → 50% → 75% → 100% in 7 minutes and was promoted (analysis Successful)
-- [ ] Chaos Mesh experiments, Velero backup/restore, k6 load tests
+- [ ] **k6 load test against the SLO** (see "Load test" above): built and tested offline (thresholds pass on a fast server and fail on a 300 ms one); live capacity figure pending
+- [ ] Chaos Mesh experiments, Velero backup/restore
 - [x] **OpenCost cost per namespace** (see "Cost per namespace" above). **Verified live 26 Dec 2026:** `cost-check.sh` 5/5; node prices within 1% of the Azure list price (D4ds_v4 ₹22.48/h, D2ds_v4 ₹11.21/h); cluster ₹33.69/h, of which ₹11.78/h allocated and **₹21.91/h (65%) idle**
 - [ ] AI incident agent: reads alerts, logs and metrics read-only, proposes fixes as GitOps pull requests for human approval
 

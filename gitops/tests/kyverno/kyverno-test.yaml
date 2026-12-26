@@ -24,3 +24,9 @@ results:
   - { isValidatingPolicy: true, policy: disallow-latest-tag,      resources: [good, digest],              kind: Pod, result: pass }
   - { isValidatingPolicy: true, policy: require-run-as-nonroot,   resources: [bad, notag],                kind: Pod, result: fail }
   - { isValidatingPolicy: true, policy: require-run-as-nonroot,   resources: [good, digest],              kind: Pod, result: pass }
+  # the k6 load-test pod (loadtest/k6-job.yaml) passes every policy
+  - { isValidatingPolicy: true, policy: disallow-privileged,      resources: [k6-loadtest],                kind: Pod, result: pass }
+  - { isValidatingPolicy: true, policy: disallow-host-namespaces, resources: [k6-loadtest],                kind: Pod, result: pass }
+  - { isValidatingPolicy: true, policy: require-requests,         resources: [k6-loadtest],                kind: Pod, result: pass }
+  - { isValidatingPolicy: true, policy: disallow-latest-tag,      resources: [k6-loadtest],                kind: Pod, result: pass }
+  - { isValidatingPolicy: true, policy: require-run-as-nonroot,   resources: [k6-loadtest],                kind: Pod, result: pass }
