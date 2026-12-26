@@ -61,11 +61,15 @@ STARTED=$(kubectl -n $NS get pod "$POD" -o jsonpath='{.status.containerStatuses[
 T0=$(date -d "$STARTED" +%s)
 
 echo "== k6 (client side)"
-kubectl -n $NS logs "$POD" | grep -v '^time=' || true
+LOG=$(kubectl -n $NS logs "$POD" 2>&1 || true)
+grep -v '^time=' <<<"$LOG" || true
 case "$EXIT" in
   0)  echo "k6 exit 0: every stage passed" ;;
   99) echo "k6 exit 99: at least one stage crossed a threshold (expected once the rate is above capacity)" ;;
-  *)  echo "k6 exit $EXIT: the test itself failed, see the log above"; exit 1 ;;
+  *)  echo "k6 exit $EXIT: the test itself failed. k6's errors:"
+      grep -E 'level=(error|fatal)' <<<"$LOG" | sed 's/^.*msg=/  /' || echo "  (none logged)"
+      kubectl -n $NS delete job k6-loadtest --wait=false >/dev/null; kubectl -n $NS delete configmap k6-script >/dev/null
+      echo "(job and configmap deleted)"; exit 1 ;;
 esac
 
 echo "== Prometheus (server side, last ${WIN} s of each stage)"
