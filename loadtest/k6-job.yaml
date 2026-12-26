@@ -1,0 +1,46 @@
+# k6 step load test against podinfo. Applied by scripts/loadtest.sh, not by Argo CD:
+# a load test is a one-off action, and Argo CD would re-run or prune a Job it owns.
+# The script ConfigMap (k6-script) is created from loadtest/k6-script.js by the same script.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: k6-loadtest
+  namespace: demo
+  labels: { app: k6 }
+spec:
+  backoffLimit: 0                 # a failed run is a result, not something to retry
+  activeDeadlineSeconds: 1200     # hard stop after 20 min whatever happens
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels: { app: k6 }
+    spec:
+      restartPolicy: Never
+      nodeSelector: { workload: apps }
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 12345          # the image's own k6 user
+        runAsGroup: 12345
+      containers:
+        - name: k6
+          image: grafana/k6:2.4.0
+          args: ["run", "--quiet", "/scripts/k6-script.js"]
+          env:
+            - { name: K6_NO_USAGE_REPORT, value: "true" }
+            - { name: STAGES, value: "50,100,200,400,800" }
+            - { name: STAGE_SECONDS, value: "120" }
+          resources:
+            requests: { cpu: 500m, memory: 256Mi }
+            limits: { memory: 1Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: script, mountPath: /scripts, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: script
+          configMap: { name: k6-script }
+        - name: tmp
+          emptyDir: { sizeLimit: 64Mi }

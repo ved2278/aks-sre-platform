@@ -29,6 +29,8 @@ spec:
   ingress:
     - from: [ { podSelector: { matchLabels: { app: loadgen } } } ]
       ports: [ { protocol: TCP, port: 9898 } ]
+    - from: [ { podSelector: { matchLabels: { app: k6 } } } ]     # scripts/loadtest.sh
+      ports: [ { protocol: TCP, port: 9898 } ]
     - from:
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: observability } }
           podSelector: { matchLabels: { app.kubernetes.io/name: prometheus } }
@@ -39,6 +41,16 @@ kind: NetworkPolicy
 metadata: { name: loadgen }
 spec:
   podSelector: { matchLabels: { app: loadgen } }
+  policyTypes: [Egress]
+  egress:
+    - to: [ { podSelector: { matchLabels: { app.kubernetes.io/name: podinfo } } } ]
+      ports: [ { protocol: TCP, port: 9898 } ]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: k6 }
+spec:
+  podSelector: { matchLabels: { app: k6 } }
   policyTypes: [Egress]
   egress:
     - to: [ { podSelector: { matchLabels: { app.kubernetes.io/name: podinfo } } } ]

@@ -66,3 +66,39 @@ spec:
     - name: app
       image: quay.io/prometheus/node-exporter:v1.9.1
       resources: { requests: { cpu: 10m, memory: 32Mi } }
+---
+# The k6 load-test pod, as loadtest/k6-job.yaml creates it (keep in sync)
+apiVersion: v1
+kind: Pod
+metadata:
+  name: k6-loadtest
+  namespace: demo
+  labels: {app: k6}
+spec:
+  restartPolicy: Never
+  nodeSelector: {workload: apps}
+  securityContext: {runAsNonRoot: true, runAsUser: 12345, runAsGroup: 12345}
+  containers:
+  - name: k6
+    image: grafana/k6:2.4.0
+    args: [run, --quiet, /scripts/k6-script.js]
+    env:
+    - {name: K6_NO_USAGE_REPORT, value: 'true'}
+    - {name: STAGES, value: '50,100,200,400,800'}
+    - {name: STAGE_SECONDS, value: '120'}
+    resources:
+      requests: {cpu: 500m, memory: 256Mi}
+      limits: {memory: 1Gi}
+    securityContext:
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities:
+        drop: [ALL]
+    volumeMounts:
+    - {name: script, mountPath: /scripts, readOnly: true}
+    - {name: tmp, mountPath: /tmp}
+  volumes:
+  - name: script
+    configMap: {name: k6-script}
+  - name: tmp
+    emptyDir: {sizeLimit: 64Mi}
