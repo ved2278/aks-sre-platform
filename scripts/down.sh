@@ -12,8 +12,17 @@ RG=rg-aks-sre-cluster
 if az aks show -g "$RG" -n aks-sre -o none 2>/dev/null; then
   for n in $(kubectl get nodes -l kubernetes.azure.com/mode=user -o name 2>/dev/null); do
     echo "Draining ${n#node/} ..."
-    kubectl drain "${n#node/}" --ignore-daemonsets --delete-emptydir-data --timeout=300s >/dev/null \
-      || echo "WARN: drain of ${n#node/} failed; AKS will drain it during the delete (slower)."
+    # kubectl repeats "Cannot evict pod ... disruption budget" every 5 s while a PDB-protected pod
+    # (e.g. AKS's metrics-server) waits for its other replica; keep that out of the terminal.
+    DLOG=$(mktemp)
+    if kubectl drain "${n#node/}" --ignore-daemonsets --delete-emptydir-data --timeout=300s >/dev/null 2>"$DLOG"; then
+      W=$(grep -c "disruption budget" "$DLOG" || true)
+      [ "$W" -gt 0 ] && echo "  drained (waited on PodDisruptionBudgets: ${W} retries, normal)" || echo "  drained"
+    else
+      echo "WARN: drain of ${n#node/} failed; AKS will drain it during the delete (slower). Last lines:"
+      grep -v "client-side throttling" "$DLOG" | tail -3
+    fi
+    rm -f "$DLOG"
   done
 fi
 
