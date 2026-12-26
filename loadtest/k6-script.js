@@ -15,9 +15,10 @@ RATES.forEach((rate, i) => {
     executor: 'constant-arrival-rate',
     rate, timeUnit: '1s', duration: `${SECONDS}s`,
     startTime: `${i * SECONDS}s`,
-    preAllocatedVUs: Math.max(10, Math.ceil(rate / 10)),
     // capped so an overloaded podinfo cannot make k6 itself run out of memory; if 400 VUs are not
-    // enough, the extra requests show up as dropped_iterations, which fails the stage (correctly)
+    // enough, the extra requests show up as dropped_iterations, which fails the stage (correctly).
+    // preAllocatedVUs must never exceed maxVUs, or k6 rejects the config (exit 104) above 4000 req/s.
+    preAllocatedVUs: Math.min(400, Math.max(10, Math.ceil(rate / 10))),
     maxVUs: Math.min(400, Math.max(50, rate)),
     gracefulStop: '5s',
   };
