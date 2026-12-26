@@ -61,7 +61,7 @@ alertmanager:
     alertmanagerConfigSelector:
       matchLabels: { alertmanagerconfig: platform }
     alertmanagerConfigMatcherStrategy: { type: None }
-  # Notify Discord only for SLO alerts marked critical (fast/medium burn); everything else is dropped.
+  # Notify Discord only for SLO alerts marked critical (fast/medium burn) and the cost guard; everything else is dropped.
   config:
     route:
       receiver: "null"
@@ -70,6 +70,10 @@ alertmanager:
       group_interval: 5m
       repeat_interval: 4h
       routes:
+        # Cost guard (gitops/manifests/slo/cost-guard-rules.yaml): remind every hour while a session runs on.
+        - receiver: discord
+          matchers: ['alertname = "ClusterUpTooLong"']
+          repeat_interval: 1h
         - receiver: discord
           matchers: ['severity = "critical"', 'slo =~ ".+"']
     receivers:

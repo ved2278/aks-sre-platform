@@ -1,0 +1,23 @@
+# promtool unit tests for the cost guard (gitops/manifests/slo/cost-guard-rules.yaml).
+# kube_node_created = 0 means "node created at t=0", so time() at eval_time is the cluster's age.
+rule_files: [cost-guard.yaml]
+evaluation_interval: 1m
+tests:
+  - name: quiet before 2 hours, fires after
+    interval: 1m
+    input_series:
+      - series: 'kube_node_created{node="aks-system-0"}'
+        values: '0x200'
+      - series: 'kube_node_created{node="aks-apps-0"}'
+        values: '180x200'     # created 3 min later; the oldest node counts
+    alert_rule_test:
+      - eval_time: 119m
+        alertname: ClusterUpTooLong
+        exp_alerts: []
+      - eval_time: 121m
+        alertname: ClusterUpTooLong
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations:
+              summary: "AKS cluster has been up 2h 1m 0s"
+              description: "It bills about Rs 37/hour while it exists. Run scripts/down.sh if you are finished."

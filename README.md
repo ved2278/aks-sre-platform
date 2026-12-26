@@ -145,6 +145,15 @@ git commit -qam "game day: good podinfo release" && git push -q
 git revert --no-edit HEAD && git push -q
 ```
 
+### Cost guard
+
+The cluster bills about ₹37/hour while it exists. A forgotten session on 26 Dec 2026 ran 7.5 hours idle
+(about ₹275), and `uptime.sh` only warns when someone runs it. So the cluster now warns about itself:
+the `ClusterUpTooLong` alert (`gitops/manifests/slo/cost-guard-rules.yaml`) fires once the oldest node is
+2 hours old and goes to Discord **every hour** until `down.sh` runs. It can only fire while the cluster
+exists, which is exactly when it costs money. promtool tests prove it stays quiet at 1 h 59 min and fires at
+2 h 1 min (`gitops/tests/prometheus/cost-guard-test.yaml`).
+
 ### Dead-man's switch (optional, free)
 
 Discord only hears about alerts that fire. If Prometheus or Alertmanager itself dies, nothing fires.
