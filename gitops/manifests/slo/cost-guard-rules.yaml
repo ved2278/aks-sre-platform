@@ -1,0 +1,22 @@
+# Cost guard: the cluster bills about Rs 37/hour while it exists (both node pools, no llm pool).
+# A forgotten session cost about Rs 275 on 26 Dec 2026 (7.5 h idle). This alert can only fire
+# while the cluster is up, which is exactly when it costs money; Alertmanager sends it to Discord
+# and repeats every hour until scripts/down.sh is run.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: cost-guard
+  labels:
+    app.kubernetes.io/part-of: aks-sre-platform
+spec:
+  groups:
+    - name: cost-guard
+      rules:
+        - alert: ClusterUpTooLong
+          # age of the oldest node = how long this cluster has existed
+          expr: (time() - min(kube_node_created)) > 2 * 3600
+          labels:
+            severity: critical
+          annotations:
+            summary: "AKS cluster has been up {{ $value | humanizeDuration }}"
+            description: "It bills about Rs 37/hour while it exists. Run scripts/down.sh if you are finished."
