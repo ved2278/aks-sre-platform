@@ -1,0 +1,47 @@
+# OpenCost: what each namespace costs, from the platform's own Prometheus. No Azure credentials:
+# Azure's accurate-pricing path needs a service principal with RateCard read access, so this uses
+# OpenCost's custom pricing instead, filled from Azure's public Retail Prices API (no sign-in):
+#   Central India, Linux pay-as-you-go, queried 26 Dec 2026
+#     Standard_D2ds_v4 (2 vCPU,  8 GiB)  INR 11.3349 / hour
+#     Standard_D4ds_v4 (4 vCPU, 16 GiB)  INR 22.6697 / hour   (exactly 2x: INR 5.667 per vCPU + 4 GiB)
+# Split into CPU and RAM with OpenCost's own default CPU:RAM price ratio (0.031611 / 0.004237 = 7.46):
+#   RAM = 11.3349 / (2 * 7.46 + 8) = INR 0.49452 per GiB-hour;  CPU = 7.46 * RAM = INR 3.6895 per vCPU-hour
+#   check: 2*3.6895 + 8*0.49452 = 11.335 and 4*3.6895 + 16*0.49452 = 22.670 (both match the list price)
+# Values are hourly and in INR (OpenCost multiplies numbers; it does not convert currency).
+# Not modelled: load balancer, public IP, OS disks (ephemeral, included in the VM price), egress.
+opencost:
+  exporter:
+    defaultClusterId: aks-sre
+    extraEnv:
+      # OpenCost picks its Azure provider from the nodes' providerID ("azure://...") and would then ignore
+      # the prices below; this forces the custom provider (pkg/env/costmodel.go, USE_CUSTOM_PROVIDER).
+      USE_CUSTOM_PROVIDER: "true"
+    resources:
+      requests: { cpu: 10m, memory: 64Mi }
+      limits: { memory: 512Mi }
+  customPricing:
+    enabled: true
+    provider: custom
+    costModel:
+      description: Azure Central India Linux pay-as-you-go list prices (INR), Dds_v4 family
+      CPU: 3.6895
+      spotCPU: 3.6895
+      RAM: 0.49452
+      spotRAM: 0.49452
+      GPU: 0
+      storage: 0          # no PersistentVolumes in this platform
+      zoneNetworkEgress: 0
+      regionNetworkEgress: 0
+      internetNetworkEgress: 0
+  prometheus:
+    internal:
+      enabled: true
+      serviceName: kps-kube-prometheus-stack-prometheus
+      namespaceName: observability
+      port: 9090
+  metrics:
+    serviceMonitor:
+      enabled: true      # Prometheus scrapes OpenCost's cost metrics for the Grafana dashboard
+  ui:
+    enabled: false       # the Grafana dashboard "Cost per namespace" replaces the UI
+  nodeSelector: { workload: apps }

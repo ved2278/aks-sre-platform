@@ -1,0 +1,36 @@
+# Grafana dashboard 'Cost per namespace (OpenCost, INR)'. Grafana loads any ConfigMap labelled grafana_dashboard=1.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cost-per-namespace-dashboard
+  labels:
+    grafana_dashboard: '1'
+data:
+  cost-per-namespace.json: "{\n \"uid\": \"cost-per-namespace\",\n \"title\": \"Cost per namespace (OpenCost, INR)\",\n \"tags\": [\n  \"cost\",\n  \"finops\"\n ],\n \"timezone\": \"browser\",\n \"schemaVersion\"\
+    : 39,\n \"refresh\": \"1m\",\n \"time\": {\n  \"from\": \"now-3h\",\n  \"to\": \"now\"\n },\n \"panels\": [\n  {\n   \"id\": 1,\n   \"type\": \"stat\",\n   \"title\": \"Cluster nodes \\u00b7 \\u20b9/hour\"\
+    ,\n   \"gridPos\": {\n    \"x\": 0,\n    \"y\": 0,\n    \"w\": 6,\n    \"h\": 5\n   },\n   \"datasource\": {\n    \"type\": \"prometheus\",\n    \"uid\": \"prometheus\"\n   },\n   \"fieldConfig\": {\n\
+    \    \"defaults\": {\n     \"unit\": \"currencyINR\",\n     \"decimals\": 2\n    },\n    \"overrides\": []\n   },\n   \"options\": {\n    \"reduceOptions\": {\n     \"calcs\": [\n      \"lastNotNull\"\
+    \n     ]\n    },\n    \"colorMode\": \"value\"\n   },\n   \"targets\": [\n    {\n     \"refId\": \"A\",\n     \"expr\": \"cost:cluster_hourly:sum\"\n    }\n   ]\n  },\n  {\n   \"id\": 2,\n   \"type\"\
+    : \"stat\",\n   \"title\": \"If left on for 30 days \\u00b7 \\u20b9\",\n   \"gridPos\": {\n    \"x\": 6,\n    \"y\": 0,\n    \"w\": 6,\n    \"h\": 5\n   },\n   \"datasource\": {\n    \"type\": \"prometheus\"\
+    ,\n    \"uid\": \"prometheus\"\n   },\n   \"fieldConfig\": {\n    \"defaults\": {\n     \"unit\": \"currencyINR\",\n     \"decimals\": 0\n    },\n    \"overrides\": []\n   },\n   \"options\": {\n  \
+    \  \"reduceOptions\": {\n     \"calcs\": [\n      \"lastNotNull\"\n     ]\n    },\n    \"colorMode\": \"value\"\n   },\n   \"targets\": [\n    {\n     \"refId\": \"A\",\n     \"expr\": \"cost:cluster_hourly:sum\
+    \ * 730\"\n    }\n   ]\n  },\n  {\n   \"id\": 3,\n   \"type\": \"stat\",\n   \"title\": \"Allocated to workloads \\u00b7 \\u20b9/hour\",\n   \"gridPos\": {\n    \"x\": 12,\n    \"y\": 0,\n    \"w\"\
+    : 6,\n    \"h\": 5\n   },\n   \"datasource\": {\n    \"type\": \"prometheus\",\n    \"uid\": \"prometheus\"\n   },\n   \"fieldConfig\": {\n    \"defaults\": {\n     \"unit\": \"currencyINR\",\n    \
+    \ \"decimals\": 2\n    },\n    \"overrides\": []\n   },\n   \"options\": {\n    \"reduceOptions\": {\n     \"calcs\": [\n      \"lastNotNull\"\n     ]\n    },\n    \"colorMode\": \"value\"\n   },\n\
+    \   \"targets\": [\n    {\n     \"refId\": \"A\",\n     \"expr\": \"sum(cost:namespace_hourly:sum)\"\n    }\n   ]\n  },\n  {\n   \"id\": 4,\n   \"type\": \"stat\",\n   \"title\": \"Idle (paid, not allocated)\
+    \ \\u00b7 \\u20b9/hour\",\n   \"gridPos\": {\n    \"x\": 18,\n    \"y\": 0,\n    \"w\": 6,\n    \"h\": 5\n   },\n   \"datasource\": {\n    \"type\": \"prometheus\",\n    \"uid\": \"prometheus\"\n  \
+    \ },\n   \"fieldConfig\": {\n    \"defaults\": {\n     \"unit\": \"currencyINR\",\n     \"decimals\": 2\n    },\n    \"overrides\": []\n   },\n   \"options\": {\n    \"reduceOptions\": {\n     \"calcs\"\
+    : [\n      \"lastNotNull\"\n     ]\n    },\n    \"colorMode\": \"value\"\n   },\n   \"targets\": [\n    {\n     \"refId\": \"A\",\n     \"expr\": \"cost:idle_hourly:sum\"\n    }\n   ]\n  },\n  {\n \
+    \  \"id\": 5,\n   \"type\": \"bargauge\",\n   \"title\": \"\\u20b9/hour by namespace (now)\",\n   \"gridPos\": {\n    \"x\": 0,\n    \"y\": 5,\n    \"w\": 10,\n    \"h\": 11\n   },\n   \"datasource\"\
+    : {\n    \"type\": \"prometheus\",\n    \"uid\": \"prometheus\"\n   },\n   \"fieldConfig\": {\n    \"defaults\": {\n     \"unit\": \"currencyINR\",\n     \"decimals\": 2,\n     \"displayName\": \"${__field.labels.namespace}\"\
+    \n    },\n    \"overrides\": []\n   },\n   \"options\": {\n    \"orientation\": \"horizontal\",\n    \"displayMode\": \"basic\",\n    \"reduceOptions\": {\n     \"calcs\": [\n      \"lastNotNull\"\n\
+    \     ]\n    }\n   },\n   \"targets\": [\n    {\n     \"refId\": \"A\",\n     \"expr\": \"sort_desc(cost:namespace_hourly:sum)\",\n     \"legendFormat\": \"{{namespace}}\"\n    }\n   ]\n  },\n  {\n\
+    \   \"id\": 6,\n   \"type\": \"timeseries\",\n   \"title\": \"\\u20b9/hour by namespace over time\",\n   \"gridPos\": {\n    \"x\": 10,\n    \"y\": 5,\n    \"w\": 14,\n    \"h\": 11\n   },\n   \"datasource\"\
+    : {\n    \"type\": \"prometheus\",\n    \"uid\": \"prometheus\"\n   },\n   \"fieldConfig\": {\n    \"defaults\": {\n     \"unit\": \"currencyINR\",\n     \"decimals\": 2,\n     \"custom\": {\n     \
+    \ \"stacking\": {\n       \"mode\": \"normal\"\n      },\n      \"fillOpacity\": 30\n     }\n    },\n    \"overrides\": []\n   },\n   \"targets\": [\n    {\n     \"refId\": \"A\",\n     \"expr\": \"\
+    cost:namespace_hourly:sum\",\n     \"legendFormat\": \"{{namespace}}\"\n    }\n   ]\n  },\n  {\n   \"id\": 7,\n   \"type\": \"table\",\n   \"title\": \"Nodes and their list price\",\n   \"gridPos\"\
+    : {\n    \"x\": 0,\n    \"y\": 16,\n    \"w\": 24,\n    \"h\": 6\n   },\n   \"datasource\": {\n    \"type\": \"prometheus\",\n    \"uid\": \"prometheus\"\n   },\n   \"fieldConfig\": {\n    \"defaults\"\
+    : {\n     \"unit\": \"currencyINR\",\n     \"decimals\": 4\n    },\n    \"overrides\": []\n   },\n   \"options\": {\n    \"showHeader\": true\n   },\n   \"transformations\": [\n    {\n     \"id\": \"\
+    labelsToFields\",\n     \"options\": {}\n    },\n    {\n     \"id\": \"organize\",\n     \"options\": {\n      \"excludeByName\": {\n       \"Time\": true,\n       \"__name__\": true\n      }\n    \
+    \ }\n    }\n   ],\n   \"targets\": [\n    {\n     \"refId\": \"A\",\n     \"expr\": \"max by (node, instance_type) (node_total_hourly_cost)\",\n     \"format\": \"table\",\n     \"instant\": true\n\
+    \    }\n   ]\n  }\n ]\n}"

@@ -1,0 +1,23 @@
+# Cost per namespace from OpenCost's metrics (gitops/values/opencost.yaml has the prices).
+# A container costs what it is allocated (OpenCost: max of request and usage) times its node's price.
+# Units: INR per hour. Tested in gitops/tests/prometheus/cost-allocation-test.yaml.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: cost-allocation
+  labels:
+    app.kubernetes.io/part-of: aks-sre-platform
+spec:
+  groups:
+    - name: cost-allocation
+      interval: 1m
+      rules:
+        - record: cost:cluster_hourly:sum
+          expr: sum(max by (node) (node_total_hourly_cost))
+        - record: cost:namespace_hourly:sum
+          expr: |
+            sum by (namespace) (container_cpu_allocation * on (node) group_left () max by (node) (node_cpu_hourly_cost))
+            +
+            sum by (namespace) (container_memory_allocation_bytes / 1073741824 * on (node) group_left () max by (node) (node_ram_hourly_cost))
+        - record: cost:idle_hourly:sum
+          expr: cost:cluster_hourly:sum - sum(cost:namespace_hourly:sum)
