@@ -1,33 +1,63 @@
-# promtool unit tests for the synthetic probe alert (gitops/manifests/slo/synthetic-probe-rules.yaml).
-# Probes every 5 s. Scenario "delay": from 2:00 to 3:30 one probe in four takes 600 ms (one of four pods
-# with 300 ms network delay, as in scripts/chaos.sh network-delay). Generated: 121 samples, 0 to 10 min.
+# promtool unit tests for the synthetic probe alerts (gitops/manifests/slo/synthetic-probe-rules.yaml).
+# Probes every 5 s, 0 to 10 min. Scenario "delay" replays the 27 Dec 2026 game day: pod p2 (of 4) has 300 ms
+# network delay from 2:00 to 3:30, so each probe sent straight to it takes 600 ms; the Service probe hit p2
+# only once (at 2:35). Generated with a short script; see the README.
 rule_files: [synthetic-probe.yaml]
 evaluation_interval: 5s
 tests:
-  - name: one pod in four slow for 90 s pages, and resolves afterwards
+  - name: one delayed pod pages within about 45 s and resolves after the fault
     interval: 5s
     input_series:
+      - series: 'probe_success{job="podinfo-pod-synthetic",pod="p1"}'
+        values: '1x120'
+      - series: 'probe_duration_seconds{job="podinfo-pod-synthetic",pod="p1"}'
+        values: '0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01'
+      - series: 'probe_success{job="podinfo-pod-synthetic",pod="p2"}'
+        values: '1x120'
+      - series: 'probe_duration_seconds{job="podinfo-pod-synthetic",pod="p2"}'
+        values: '0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.6 0.6 0.6 0.6 0.6 0.6 0.6 0.6 0.6 0.6 0.6 0.6 0.6 0.6 0.6 0.6 0.6 0.6 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01'
+      - series: 'probe_success{job="podinfo-pod-synthetic",pod="p3"}'
+        values: '1x120'
+      - series: 'probe_duration_seconds{job="podinfo-pod-synthetic",pod="p3"}'
+        values: '0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01'
+      - series: 'probe_success{job="podinfo-pod-synthetic",pod="p4"}'
+        values: '1x120'
+      - series: 'probe_duration_seconds{job="podinfo-pod-synthetic",pod="p4"}'
+        values: '0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01'
       - series: 'probe_success{job="podinfo-synthetic"}'
         values: '1x120'
       - series: 'probe_duration_seconds{job="podinfo-synthetic"}'
-        values: '0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.6 0.01 0.01 0.01 0.6 0.01 0.01 0.01 0.6 0.01 0.01 0.01 0.6 0.01 0.01 0.01 0.6 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01'
+        values: '0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.6 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.01'
     alert_rule_test:
       - eval_time: 2m
         alertname: PodinfoSyntheticLatencyHigh
         exp_alerts: []
-      - eval_time: 195s      # 75 s into the fault (it fires from 50 s)
+      - eval_time: 3m        # 60 s into the fault
         alertname: PodinfoSyntheticLatencyHigh
         exp_alerts:
-          - exp_labels: { job: podinfo-synthetic, severity: critical, slo: podinfo-synthetic-latency }
+          - exp_labels: { job: podinfo-pod-synthetic, pod: p2, severity: critical, slo: podinfo-synthetic-latency }
             exp_annotations:
-              summary: "podinfo is slow as clients see it"
-              description: "Only 75% of synthetic probes succeeded in under 250 ms over 1 minute (alert below 90%). The server-side SLI may still look healthy: check the network path."
-      - eval_time: 5m        # resolved about 25 s after the fault ends
+              summary: "podinfo pod p2 is slow as clients see it"
+              description: "Only 0% of synthetic probes to p2 succeeded in under 250 ms over 1 minute (alert below 90%). The server-side SLI may still look healthy: check the pod's network path."
+      - eval_time: 6m
         alertname: PodinfoSyntheticLatencyHigh
         exp_alerts: []
+      - eval_time: 3m        # the Service probe alone never drops below 90% (1 slow probe in 12): why the alert is per pod
+        alertname: PodinfoSyntheticProbeMissing
+        exp_alerts: []
+    promql_expr_test:
+      - expr: round(min_over_time(podinfo:synthetic_probe_good:ratio_1m[10m]), 0.001)   # stays above the 90% line
+        eval_time: 10m
+        exp_samples:
+          - labels: '{job="podinfo-synthetic"}'
+            value: 0.917
   - name: healthy probes stay quiet; missing probes warn
     interval: 5s
     input_series:
+      - series: 'probe_success{job="podinfo-pod-synthetic",pod="p1"}'
+        values: '1x60'
+      - series: 'probe_duration_seconds{job="podinfo-pod-synthetic",pod="p1"}'
+        values: '0.01x60'
       - series: 'probe_success{job="podinfo-synthetic"}'
         values: '1x60'
       - series: 'probe_duration_seconds{job="podinfo-synthetic"}'
@@ -42,7 +72,11 @@ tests:
       - eval_time: 16m
         alertname: PodinfoSyntheticProbeMissing
         exp_alerts:
+          - exp_labels: { job: podinfo-pod-synthetic, severity: warning }
+            exp_annotations:
+              summary: "No synthetic probe results for podinfo"
+              description: "blackbox-exporter, its Probe or its ScrapeConfig is not producing probe_success; the client-side latency alert cannot fire."
           - exp_labels: { job: podinfo-synthetic, severity: warning }
             exp_annotations:
               summary: "No synthetic probe results for podinfo"
-              description: "blackbox-exporter or its Probe is not producing probe_success; the client-side latency alert cannot fire."
+              description: "blackbox-exporter, its Probe or its ScrapeConfig is not producing probe_success; the client-side latency alert cannot fire."
