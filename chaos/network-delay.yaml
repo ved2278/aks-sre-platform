@@ -1,0 +1,21 @@
+# Add 300 ms to everything one podinfo pod sends, for 90 seconds, then remove it by itself.
+# Applied by scripts/chaos.sh network-delay during a k6 run.
+# Expectation: about 1 in 4 requests is slower than the 250 ms latency target, as k6 (the client) sees it.
+apiVersion: chaos-mesh.org/v1alpha1
+kind: NetworkChaos
+metadata:
+  name: podinfo-network-delay
+  namespace: demo
+  labels: { app.kubernetes.io/part-of: game-day }
+spec:
+  action: delay
+  mode: one
+  selector:
+    namespaces: [demo]
+    labelSelectors: { app.kubernetes.io/name: podinfo }
+  delay:
+    latency: 300ms
+    jitter: 0ms
+    correlation: "0"
+  direction: to
+  duration: 90s

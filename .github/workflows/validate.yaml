@@ -47,5 +47,10 @@ jobs:
         run: |
           cp gitops/tests/prometheus/*-test.yaml /tmp/rules/
           docker run --rm -v /tmp/rules:/rules -w /rules --entrypoint promtool prom/prometheus:v3.0.1 test rules $(cd /tmp/rules && ls *-test.yaml)
+      - name: Chaos experiments match the Chaos Mesh CRDs (chart 2.8.10)
+        run: |
+          python3 -m pip install -q --break-system-packages jsonschema
+          mkdir -p /tmp/cm && curl -sfL https://charts.chaos-mesh.org/chaos-mesh-2.8.10.tgz | tar xz -C /tmp/cm chaos-mesh/crds
+          python3 .github/scripts/check_chaos.py /tmp/cm/chaos-mesh/crds chaos
       - name: shellcheck (warnings and errors)
         run: shellcheck -S warning scripts/*.sh

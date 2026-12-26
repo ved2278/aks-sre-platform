@@ -1,0 +1,15 @@
+# Kill one podinfo pod (no grace period). Applied by scripts/chaos.sh pod-kill during a k6 run.
+# Expectation: the Rollout replaces the pod, and users see (almost) no errors because 3 pods keep serving.
+apiVersion: chaos-mesh.org/v1alpha1
+kind: PodChaos
+metadata:
+  name: podinfo-pod-kill
+  namespace: demo
+  labels: { app.kubernetes.io/part-of: game-day }
+spec:
+  action: pod-kill
+  mode: one
+  gracePeriod: 0
+  selector:
+    namespaces: [demo]
+    labelSelectors: { app.kubernetes.io/name: podinfo }

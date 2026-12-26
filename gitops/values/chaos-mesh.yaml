@@ -1,0 +1,24 @@
+# Chaos Mesh: fault injection for game days (experiments in chaos/, run by scripts/chaos.sh).
+# Blast radius is limited to namespaces annotated chaos-mesh.org/inject=enabled (only demo, set by the
+# podinfo Application), the dashboard (which can create chaos) and the DNS chaos server are not installed,
+# and everything runs on the apps node, where the target pods are.
+controllerManager:
+  replicaCount: 1
+  enableFilterNamespace: true
+  leaderElection: { enabled: false }
+  nodeSelector: { workload: apps }
+  resources:
+    requests: { cpu: 25m, memory: 128Mi }
+    limits: { memory: 512Mi }
+chaosDaemon:
+  runtime: containerd
+  socketPath: /run/containerd/containerd.sock   # AKS node runtime
+  nodeSelector: { workload: apps }
+  resources:
+    requests: { cpu: 25m, memory: 64Mi }
+    limits: { memory: 256Mi }
+dashboard:
+  create: false
+dnsServer:
+  create: false
+enableProfiling: false

@@ -191,6 +191,31 @@ request under 250 ms and 1.19 cores used. So podinfo's limit is above 6200 req/s
 (500m CPU requested, 400 VUs) on the same node is the bottleneck first. Finding the real ceiling would need
 k6 on its own node or several k6 pods. 856,000+ requests across the three runs, none failed.
 
+### Chaos experiments (Chaos Mesh)
+
+[Chaos Mesh](https://chaos-mesh.org) 2.8.10 (`gitops/apps/chaos-mesh.yaml`) injects faults on purpose, to
+check that the platform behaves as the SLOs promise. Its blast radius is kept small: only namespaces with
+the annotation `chaos-mesh.org/inject=enabled` can be targeted, and only `demo` has it (set by the podinfo
+Application); the dashboard, which could create chaos, is not installed. `scripts/chaos.sh` runs an
+experiment from `chaos/` in the middle of a k6 run (50 req/s: 100 s baseline, 100 s with the fault, 100 s
+recovery) and gives a verdict:
+
+| Experiment | Fault | PASS when |
+|---|---|---|
+| `pod-kill` | kill 1 of the 4 podinfo pods, no grace period | the Rollout is back to 4/4 and under 1% of requests failed during the fault |
+| `network-delay` | +300 ms on everything one pod sends, for 90 s, then removed by Chaos Mesh | k6 sees p95 above 250 ms during the fault, and the recovery stage is back inside the SLO |
+
+```bash
+./scripts/chaos.sh pod-kill        # ~6 min
+./scripts/chaos.sh network-delay   # ~6 min
+```
+
+The network-delay run also compares k6's latency (the client's view) with the server-side SLI: podinfo
+times its own handler, so a slow network should not show up there. Experiments are validated against the
+Chaos Mesh CRD schemas before use. The chart generates its own TLS certificates on every render, so the
+Application ignores differences in those Secrets and webhook CA bundles (otherwise Argo CD would replace
+them on every refresh).
+
 ### Cost guard
 
 The cluster bills about ₹37/hour while it exists. A forgotten session on 26 Dec 2026 ran 7.5 hours idle
@@ -228,9 +253,10 @@ gitops/apps/                 One Argo CD Application per component
 gitops/values/               Helm values (Prometheus stack, Loki, Alloy)
 gitops/manifests/            SLO rules, Grafana dashboard, synthetic traffic
 loadtest/                    k6 load-test script and Job (run by scripts/loadtest.sh)
+chaos/                       Chaos Mesh experiments (run by scripts/chaos.sh)
 docs/runbooks/               Alert runbooks
 docs/postmortems/            Incident write-ups
-scripts/                     up / down / env / grafana / aks-token / alert-secret / uptime / alert-timeline / netpol-check / policy-report / policy-enforce-check / appproject-check / deadman-* / canary-* / cost-check / loadtest / grafana-azure-* / azure-audit
+scripts/                     up / down / env / grafana / aks-token / alert-secret / uptime / alert-timeline / netpol-check / policy-report / policy-enforce-check / appproject-check / deadman-* / canary-* / cost-check / loadtest / chaos / grafana-azure-* / azure-audit
 .github/workflows/           validate: terraform fmt + validate, YAML, promtool
 ```
 
@@ -268,7 +294,8 @@ scripts/                     up / down / env / grafana / aks-token / alert-secre
 - [ ] Workload CI/CD with OIDC deploys (read-only drift check is done; Trivy + cosign are done in Project 2)
 - [x] **Argo Rollouts canary with SLO-based automatic rollback** (see "Canary releases" above). **Verified live 26 Dec 2026:** a bad release (podinfo random errors) measured 9.5% and 14.4% 5xx on the canary pod and was rolled back automatically after about 2 minutes with 1 of 4 pods exposed; a good release passed 25% → 50% → 75% → 100% in 7 minutes and was promoted (analysis Successful)
 - [x] **k6 load test against the SLO** (see "Load test" above). **Verified live 26 Dec 2026:** 50 → 3200 req/s all inside the SLO with 0 failures (p95 3.2 ms); at 6400 req/s podinfo served 6210 req/s under 250 ms and the load generator itself became the bottleneck. Three script bugs found on the way and fixed (empty Job manifest with default settings, invalid k6 VU config above 4000 req/s, Prometheus window spilling into the previous stage)
-- [ ] Chaos Mesh experiments, Velero backup/restore
+- [ ] **Chaos Mesh game days** (see "Chaos experiments" above): pod-kill and network-delay with SLO verdicts; built and checked offline, live run pending
+- [ ] Velero backup/restore
 - [x] **OpenCost cost per namespace** (see "Cost per namespace" above). **Verified live 26 Dec 2026:** `cost-check.sh` 5/5; node prices within 1% of the Azure list price (D4ds_v4 ₹22.48/h, D2ds_v4 ₹11.21/h); cluster ₹33.69/h, of which ₹11.78/h allocated and **₹21.91/h (65%) idle**
 - [ ] AI incident agent: reads alerts, logs and metrics read-only, proposes fixes as GitOps pull requests for human approval
 

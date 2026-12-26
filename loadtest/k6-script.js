@@ -9,8 +9,10 @@ const TARGET = __ENV.TARGET || 'http://podinfo.demo.svc.cluster.local:9898/';
 
 const scenarios = {};
 const thresholds = {};
+// Scenario names carry the stage number, so the same rate can be used twice (scripts/chaos.sh runs 50,50,50).
+const stageName = (rate, i) => `s${i + 1}_rps_${rate}`;
 RATES.forEach((rate, i) => {
-  const name = `rps_${rate}`;
+  const name = stageName(rate, i);
   scenarios[name] = {
     executor: 'constant-arrival-rate',
     rate, timeUnit: '1s', duration: `${SECONDS}s`,
@@ -41,8 +43,8 @@ export function handleSummary(data) {
   let capacity = 0;
   let allPassedSoFar = true;
   const lines = ['STAGE      SENT     p50       p95       p99       FAILED   DROPPED  RESULT'];
-  RATES.forEach((rate) => {
-    const s = `scenario:rps_${rate}`;
+  RATES.forEach((rate, i) => {
+    const s = `scenario:${stageName(rate, i)}`;
     const d = m[`http_req_duration{${s}}`] || { values: {} };
     const f = m[`http_req_failed{${s}}`] || { values: {} };
     const dr = m[`dropped_iterations{${s}}`] || { values: { count: 0 } };
@@ -54,7 +56,9 @@ export function handleSummary(data) {
     if (pass && allPassedSoFar) capacity = rate; else allPassedSoFar = false;
     lines.push(`${String(rate).padEnd(4)} rps   ${String(sent).padEnd(8)} ${ms(d.values['p(50)']).padEnd(9)} ${ms(d.values['p(95)']).padEnd(9)} ${ms(d.values['p(99)']).padEnd(9)} ${(failed * 100).toFixed(2).padStart(5)}%   ${String(dropped).padEnd(8)} ${pass ? 'PASS' : 'FAIL'}`);
   });
-  lines.push(capacity > 0
+  // a capacity figure only makes sense for a rising load (not for the equal stages of a chaos run)
+  const rising = RATES.every((r, i) => i === 0 || r > RATES[i - 1]);
+  if (rising) lines.push(capacity > 0
     ? `CAPACITY: ${capacity} rps within the SLO (p95 < 250 ms, < 1% failed, no dropped requests)`
     : 'CAPACITY: none of the tested rates met the SLO');
   return { stdout: lines.join('\n') + '\n' };
