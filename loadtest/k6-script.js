@@ -16,7 +16,9 @@ RATES.forEach((rate, i) => {
     rate, timeUnit: '1s', duration: `${SECONDS}s`,
     startTime: `${i * SECONDS}s`,
     preAllocatedVUs: Math.max(10, Math.ceil(rate / 10)),
-    maxVUs: Math.max(50, rate * 2),
+    // capped so an overloaded podinfo cannot make k6 itself run out of memory; if 400 VUs are not
+    // enough, the extra requests show up as dropped_iterations, which fails the stage (correctly)
+    maxVUs: Math.min(400, Math.max(50, rate)),
     gracefulStop: '5s',
   };
   thresholds[`http_req_duration{scenario:${name}}`] = ['p(95)<250'];

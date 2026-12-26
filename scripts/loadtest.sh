@@ -34,6 +34,7 @@ kubectl -n $NS create configmap k6-script --from-file=k6-script.js=loadtest/k6-s
   --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 kubectl set env --local -f loadtest/k6-job.yaml STAGES="$STAGES" STAGE_SECONDS="$STAGE_SECONDS" -o yaml \
   | kubectl apply -f - >/dev/null
+UID_=$(kubectl -n $NS get job k6-loadtest -o jsonpath='{.metadata.uid}')
 TOTAL=$(( N * STAGE_SECONDS ))
 echo "job/k6-loadtest created; about $(( TOTAL / 60 + 1 )) min"
 
@@ -46,7 +47,8 @@ while :; do
   sleep 60
 done
 
-POD=$(kubectl -n $NS get pods -l app=k6 -o jsonpath='{.items[0].metadata.name}')
+# select by this Job's UID, so a pod left over from an earlier run is never read
+POD=$(kubectl -n $NS get pods -l "batch.kubernetes.io/controller-uid=$UID_" -o jsonpath='{.items[0].metadata.name}')
 EXIT=$(kubectl -n $NS get pod "$POD" -o jsonpath='{.status.containerStatuses[0].state.terminated.exitCode}')
 STARTED=$(kubectl -n $NS get pod "$POD" -o jsonpath='{.status.containerStatuses[0].state.terminated.startedAt}')
 T0=$(date -d "$STARTED" +%s)
