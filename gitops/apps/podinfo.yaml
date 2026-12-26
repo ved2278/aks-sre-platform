@@ -23,7 +23,7 @@ spec:
           allowPrivilegeEscalation: false
           capabilities: { drop: [ALL] }
         ui:
-          message: "canary v2"    # canary game day (good release): any text here is a harmless new version
+          message: ""    # canary game day (good release): any text here is a harmless new version
         faults:
           error: false   # canary game day (bad release): true makes the new version fail some requests
         serviceMonitor:
