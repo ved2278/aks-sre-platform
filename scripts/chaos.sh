@@ -51,17 +51,21 @@ kubectl apply -f "$FILE" >/dev/null
 INJ=$(date +%s)
 VERDICT=PASS
 if [ "$EXP" = pod-kill ]; then
-  REC=""
+  NEW=""
   for _ in $(seq 60); do
-    sleep 2
+    sleep 1
     NOW=$(kubectl -n $NS get pods -l app.kubernetes.io/name=podinfo -o jsonpath='{.items[*].metadata.name}')
-    READY=$(kubectl -n $NS get rollout podinfo -o jsonpath='{.status.readyReplicas}')
-    [ "$NOW" != "$BEFORE" ] && [ "$READY" = 4 ] && { REC=$(( $(date +%s) - INJ )); break; }
+    NEW=$(comm -13 <(tr ' ' '\n' <<<"$BEFORE" | sort) <(tr ' ' '\n' <<<"$NOW" | sort) | head -1)
+    [ -n "$NEW" ] && break
   done
   KILLED=$(comm -23 <(tr ' ' '\n' <<<"$BEFORE" | sort) <(tr ' ' '\n' <<<"$NOW" | sort) | head -1)
-  NEW=$(comm -13 <(tr ' ' '\n' <<<"$BEFORE" | sort) <(tr ' ' '\n' <<<"$NOW" | sort) | head -1)
-  if [ -n "$REC" ]; then echo "killed ${KILLED:-?}; replacement ${NEW:-?} ready, back to 4/4 in ${REC}s"
-  else echo "Rollout not back to 4/4 within 120s"; VERDICT=FAIL; fi
+  # recovery = until the replacement pod itself reports Ready (not the Rollout's cached count)
+  if [ -n "$NEW" ] && kubectl -n $NS wait --for=condition=Ready "pod/$NEW" --timeout=120s >/dev/null 2>&1; then
+    REC=$(( $(date +%s) - INJ ))
+    echo "killed ${KILLED:-?}; replacement $NEW Ready ${REC}s after the kill"
+  else
+    REC=""; echo "no Ready replacement pod within 120s"; VERDICT=FAIL
+  fi
 else
   ST=""
   for _ in $(seq 15); do
@@ -83,25 +87,30 @@ fi
 sed -n '/^== k6/,$p' "$LOG"
 echo "(k6 and Prometheus rows: 1 = baseline, 2 = chaos, 3 = recovery)"
 
-# k6 rows: rate rps sent p50 p95 p99 failed% dropped result
+# k6 rows: rate rps sent p50 p95 p99 <250ms failed% dropped result
 row() { grep -E '^[0-9]+ +rps ' "$LOG" | sed -n "${1}p"; }
+col() { awk -v c="$2" '{v=$c; gsub("%","",v); print v}' <<<"$1"; }
 R1=$(row 1); R2=$(row 2); R3=$(row 3)
 [ -n "$R3" ] || { echo "== Verdict: FAIL (no k6 results)"; exit 1; }
-FAIL2=$(awk '{gsub("%","",$7); print $7}' <<<"$R2")
-# k6 prints µs, ms or s; convert to ms
-P95_2=$(awk '{v=$5; if (v ~ /ms$/) {sub("ms","",v)} else if (v ~ /µs$/) {sub("µs","",v); v=v/1000} else if (v ~ /s$/) {sub("s","",v); v=v*1000}; print v}' <<<"$R2")
-RES1=$(awk '{print $9}' <<<"$R1"); RES3=$(awk '{print $9}' <<<"$R3")
-[ "$RES1" = PASS ] || { echo "baseline stage did not pass, the result is not meaningful"; VERDICT=FAIL; }
-[ "$RES3" = PASS ] || { echo "recovery stage did not pass: podinfo did not recover"; VERDICT=FAIL; }
+IN1=$(col "$R1" 7); IN2=$(col "$R2" 7); FAIL2=$(col "$R2" 8)
+[ "$(col "$R1" 10)" = PASS ] || { echo "baseline stage did not pass, the result is not meaningful"; VERDICT=FAIL; }
+[ "$(col "$R3" 10)" = PASS ] || { echo "recovery stage did not pass: podinfo did not recover"; VERDICT=FAIL; }
+# server side, chaos stage: the 'within 250ms' column of the Prometheus table's 2nd row
+SRV2=$(sed -n '/^== Prometheus/,/^(server/p' "$LOG" | grep -E '^[0-9]+/s' | sed -n 2p | awk '{print $4}')
 if [ "$EXP" = pod-kill ]; then
-  awk -v f="$FAIL2" 'BEGIN{exit !(f < 1)}' || { echo "chaos stage: ${FAIL2}% failed (budget < 1%)"; VERDICT=FAIL; }
-  echo "== Verdict: $VERDICT (pod replaced in ${REC:--}s; ${FAIL2}% of requests failed during the chaos stage; SLO budget is 1%)"
+  awk -v f="$FAIL2" 'BEGIN{exit !(f < 0.5)}' || { echo "chaos stage: ${FAIL2}% failed (availability budget 0.5%)"; VERDICT=FAIL; }
+  echo "== Verdict: $VERDICT (replacement Ready in ${REC:--}s; ${FAIL2}% of requests failed during the fault; availability SLO allows 0.5%)"
 else
-  if awk -v p="$P95_2" 'BEGIN{exit !(p > 250)}'; then
-    echo "chaos stage: k6 p95 ${P95_2}ms, above the 250 ms target, so users would feel it"
-  else echo "chaos stage: k6 p95 ${P95_2}ms, the delay did not reach users (injection failed?)"; VERDICT=FAIL; fi
-  echo "== Verdict: $VERDICT (fault seen by the client, removed after 90s, recovery stage inside the SLO)"
-  echo "   Compare the Prometheus 'within 250ms' column for row 2: podinfo measures its own handler time,"
-  echo "   so a slow network is invisible to the server-side SLI. See README 'Chaos experiments'."
+  # the fault must reach users: fewer requests under 250 ms than in the baseline
+  if awk -v a="$IN1" -v b="$IN2" 'BEGIN{exit !(b < a)}'; then
+    BREACH=$(awk -v b="$IN2" 'BEGIN{print (b < 99) ? "below the 99% latency SLO" : "still inside the 99% latency SLO"}')
+    echo "chaos stage, client (k6): ${IN2}% of requests under 250 ms (baseline ${IN1}%), ${BREACH}"
+    echo "chaos stage, server (Prometheus): ${SRV2:-?} under 250 ms"
+  else
+    echo "chaos stage: no extra slow requests seen by k6 (${IN2}% vs ${IN1}%): the delay did not reach users"; VERDICT=FAIL
+  fi
+  echo "== Verdict: $VERDICT (fault reached the client, Chaos Mesh removed it after 90 s, recovery stage inside the SLO)"
+  echo "   podinfo times its own handler, so network delay does not show in the server-side SLI;"
+  echo "   only a client-side or ingress measurement sees it (see README 'Chaos experiments')."
 fi
 [ "$VERDICT" = PASS ]

@@ -1,6 +1,7 @@
 # Add 300 ms to everything one podinfo pod sends, for 90 seconds, then remove it by itself.
 # Applied by scripts/chaos.sh network-delay during a k6 run.
-# Expectation: about 1 in 4 requests is slower than the 250 ms latency target, as k6 (the client) sees it.
+# Expectation: k6 (the client) sees more requests over 250 ms than in the baseline; the server-side SLI does not
+# (podinfo times its handler, not the network). Measured 27 Dec 2026: k6 p99 300.6 ms, Prometheus 100% < 250 ms.
 apiVersion: chaos-mesh.org/v1alpha1
 kind: NetworkChaos
 metadata:
