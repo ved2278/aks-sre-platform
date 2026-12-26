@@ -7,7 +7,7 @@ Everything is code: the cluster comes up with one command, every change goes thr
 
 > **Status (Dec 2026):** foundation, GitOps, observability and SLO alerting are done and demonstrated in a real incident ([postmortem](docs/postmortems/2026-12-22-podinfo-error-budget-burn.md)).
 > **Also runs [Project 2](https://github.com/ved2278/llm-platform-k8s):** a self-hosted LLM and RAG platform deployed by the same Argo CD onto an optional llm node pool.
-> Next: secure CI/CD for workloads, chaos testing, cost visibility, and an AI incident agent ([roadmap](#roadmap)).
+> Next: secure CI/CD for workloads, chaos testing, and an AI incident agent ([roadmap](#roadmap)).
 
 ---
 
@@ -156,7 +156,13 @@ cost if left on, cost per namespace, and the idle share (nodes paid for but not 
 No Azure credentials are involved. OpenCost's accurate Azure pricing needs a service principal with
 Rate Card access, so `gitops/values/opencost.yaml` uses custom pricing instead, filled from Azure's
 public Retail Prices API (Central India, Linux pay-as-you-go: D2ds_v4 ₹11.33/h, D4ds_v4 ₹22.67/h) and
-split into ₹3.6895 per vCPU-hour and ₹0.49452 per GiB-hour. The cost rules are unit-tested with promtool
+split into ₹3.6895 per vCPU-hour and ₹0.49452 per GiB-hour.
+
+**Measured on 26 Dec 2026:** the cluster costs ₹33.69/h for its nodes (within 1% of the list prices;
+OpenCost prices the memory a node reports, slightly below the VM's advertised size). Only ₹11.78/h is
+allocated to workloads (kube-system ₹6.07, observability ₹2.78, kyverno ₹1.23, argocd ₹0.93, demo ₹0.60),
+so about **65% is idle**: the cost of one node per pool. A production cluster would autoscale and
+right-size requests. The cost rules are unit-tested with promtool
 (`gitops/tests/prometheus/cost-allocation-test.yaml`). Not included: load balancer, public IP, egress.
 
 ### Cost guard
@@ -235,7 +241,7 @@ scripts/                     up / down / env / grafana / aks-token / alert-secre
 - [ ] Workload CI/CD with OIDC deploys (read-only drift check is done; Trivy + cosign are done in Project 2)
 - [x] **Argo Rollouts canary with SLO-based automatic rollback** (see "Canary releases" above). **Verified live 26 Dec 2026:** a bad release (podinfo random errors) measured 9.5% and 14.4% 5xx on the canary pod and was rolled back automatically after about 2 minutes with 1 of 4 pods exposed; a good release passed 25% → 50% → 75% → 100% in 7 minutes and was promoted (analysis Successful)
 - [ ] Chaos Mesh experiments, Velero backup/restore, k6 load tests
-- [ ] OpenCost per-namespace cost dashboard
+- [x] **OpenCost cost per namespace** (see "Cost per namespace" above). **Verified live 26 Dec 2026:** `cost-check.sh` 5/5; node prices within 1% of the Azure list price (D4ds_v4 ₹22.48/h, D2ds_v4 ₹11.21/h); cluster ₹33.69/h, of which ₹11.78/h allocated and **₹21.91/h (65%) idle**
 - [ ] AI incident agent: reads alerts, logs and metrics read-only, proposes fixes as GitOps pull requests for human approval
 
 ---
