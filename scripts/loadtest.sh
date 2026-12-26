@@ -13,7 +13,11 @@ STAGES=${STAGES:-50,100,200,400,800}
 STAGE_SECONDS=${STAGE_SECONDS:-120}
 NS=demo
 P=/api/v1/namespaces/observability/pods/prometheus-kps-kube-prometheus-stack-prometheus-0:9090/proxy
+[[ $STAGES =~ ^[0-9]+(,[0-9]+)*$ ]] || { echo "STAGES must look like 50,100,200"; exit 1; }
+[[ $STAGE_SECONDS =~ ^[0-9]+$ ]] && [ "$STAGE_SECONDS" -ge 30 ] || { echo "STAGE_SECONDS must be a number >= 30"; exit 1; }
 IFS=, read -r -a RATES <<<"$STAGES"
+# Prometheus window: the last 3/4 of each stage (90 s for 2-minute stages), so it never reaches into the previous one
+WIN=$(( STAGE_SECONDS * 3 / 4 )); [ "$WIN" -gt 90 ] && WIN=90
 N=${#RATES[@]}
 
 q() {  # q <promql> <unix time> : first value, rounded to 3 places, or "-"
@@ -32,8 +36,11 @@ echo "== Start k6"
 kubectl -n $NS delete job k6-loadtest --ignore-not-found --wait=true >/dev/null
 kubectl -n $NS create configmap k6-script --from-file=k6-script.js=loadtest/k6-script.js \
   --dry-run=client -o yaml | kubectl apply -f - >/dev/null
-kubectl set env --local -f loadtest/k6-job.yaml STAGES="$STAGES" STAGE_SECONDS="$STAGE_SECONDS" -o yaml \
-  | kubectl apply -f - >/dev/null
+# Fill the stage settings into the Job with sed. (kubectl set env --local prints nothing when the values
+# equal the file's defaults, which made the default run fail with "no objects passed to apply".)
+sed -e "s|{ name: STAGES, value: \"[^\"]*\" }|{ name: STAGES, value: \"$STAGES\" }|" \
+    -e "s|{ name: STAGE_SECONDS, value: \"[^\"]*\" }|{ name: STAGE_SECONDS, value: \"$STAGE_SECONDS\" }|" \
+    loadtest/k6-job.yaml | kubectl apply -f - >/dev/null
 UID_=$(kubectl -n $NS get job k6-loadtest -o jsonpath='{.metadata.uid}')
 TOTAL=$(( N * STAGE_SECONDS ))
 echo "job/k6-loadtest created; about $(( TOTAL / 60 + 1 )) min"
@@ -61,14 +68,14 @@ case "$EXIT" in
   *)  echo "k6 exit $EXIT: the test itself failed, see the log above"; exit 1 ;;
 esac
 
-echo "== Prometheus (server side, last 90 s of each stage)"
+echo "== Prometheus (server side, last ${WIN} s of each stage)"
 printf '%-9s %-12s %-16s %-14s %s\n' STAGE "SERVED/s" "p95 (server)" "within 250ms" "podinfo CPU (cores)"
 for i in "${!RATES[@]}"; do
   T=$(( T0 + (i + 1) * STAGE_SECONDS - 5 ))
-  RPS=$(q 'sum(rate(http_requests_total{namespace="demo"}[90s]))' "$T")
-  P95=$(q 'histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{namespace="demo"}[90s])))' "$T")
-  GOOD=$(q 'sum(rate(http_request_duration_seconds_bucket{namespace="demo",le="0.25"}[90s])) / sum(rate(http_request_duration_seconds_count{namespace="demo"}[90s]))' "$T")
-  CPU=$(q 'sum(rate(container_cpu_usage_seconds_total{namespace="demo",container="podinfo"}[90s]))' "$T")
+  RPS=$(q "sum(rate(http_requests_total{namespace=\"demo\"}[${WIN}s]))" "$T")
+  P95=$(q "histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{namespace=\"demo\"}[${WIN}s])))" "$T")
+  GOOD=$(q "sum(rate(http_request_duration_seconds_bucket{namespace=\"demo\",le=\"0.25\"}[${WIN}s])) / sum(rate(http_request_duration_seconds_count{namespace=\"demo\"}[${WIN}s]))" "$T")
+  CPU=$(q "sum(rate(container_cpu_usage_seconds_total{namespace=\"demo\",container=\"podinfo\"}[${WIN}s]))" "$T")
   [ "$P95" != - ] && P95="$(awk -v v="$P95" 'BEGIN{printf "%.1fms", v*1000}')"
   [ "$GOOD" != - ] && GOOD="$(awk -v v="$GOOD" 'BEGIN{printf "%.2f%%", v*100}')"
   printf '%-9s %-12s %-16s %-14s %s\n' "${RATES[$i]}/s" "$RPS" "$P95" "$GOOD" "$CPU"
