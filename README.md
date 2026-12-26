@@ -183,6 +183,14 @@ STAGES=50,100 STAGE_SECONDS=60 ./scripts/loadtest.sh   # quick check (~3 min)
 
 Heavy stages may trip the latency burn-rate alerts in Discord: that is the SLO noticing the overload.
 
+**Measured on 26 Dec 2026** (4 podinfo pods, one D4ds_v4 apps node shared with k6): every stage from
+50 to **3200 req/s passed** with 0 failed requests (p95 3.2 ms at 3200 req/s, podinfo using 0.86 CPU cores).
+At 6400 req/s the stage failed, but on k6's side, not podinfo's: k6 could not send 2.9% of the requests
+(dropped) and its own p95 rose to 69 ms, while Prometheus showed podinfo serving 6210 req/s with every
+request under 250 ms and 1.19 cores used. So podinfo's limit is above 6200 req/s on this node; one k6 pod
+(500m CPU requested, 400 VUs) on the same node is the bottleneck first. Finding the real ceiling would need
+k6 on its own node or several k6 pods. 856,000+ requests across the three runs, none failed.
+
 ### Cost guard
 
 The cluster bills about ₹37/hour while it exists. A forgotten session on 26 Dec 2026 ran 7.5 hours idle
@@ -259,7 +267,7 @@ scripts/                     up / down / env / grafana / aks-token / alert-secre
 - [ ] Egress NetworkPolicies for `observability`/`argocd`: deferred on purpose. They need Discord, healthchecks.io, Azure and GitHub, and plain NetworkPolicy can only allow IP ranges, so the rule would be "443 anywhere" (little gain, real risk to scraping). Domain-based (FQDN) egress on AKS needs Advanced Container Networking Services, a paid per-node-hour add-on
 - [ ] Workload CI/CD with OIDC deploys (read-only drift check is done; Trivy + cosign are done in Project 2)
 - [x] **Argo Rollouts canary with SLO-based automatic rollback** (see "Canary releases" above). **Verified live 26 Dec 2026:** a bad release (podinfo random errors) measured 9.5% and 14.4% 5xx on the canary pod and was rolled back automatically after about 2 minutes with 1 of 4 pods exposed; a good release passed 25% → 50% → 75% → 100% in 7 minutes and was promoted (analysis Successful)
-- [ ] **k6 load test against the SLO** (see "Load test" above): built and tested offline (thresholds pass on a fast server and fail on a 300 ms one); live capacity figure pending
+- [x] **k6 load test against the SLO** (see "Load test" above). **Verified live 26 Dec 2026:** 50 → 3200 req/s all inside the SLO with 0 failures (p95 3.2 ms); at 6400 req/s podinfo served 6210 req/s under 250 ms and the load generator itself became the bottleneck. Three script bugs found on the way and fixed (empty Job manifest with default settings, invalid k6 VU config above 4000 req/s, Prometheus window spilling into the previous stage)
 - [ ] Chaos Mesh experiments, Velero backup/restore
 - [x] **OpenCost cost per namespace** (see "Cost per namespace" above). **Verified live 26 Dec 2026:** `cost-check.sh` 5/5; node prices within 1% of the Azure list price (D4ds_v4 ₹22.48/h, D2ds_v4 ₹11.21/h); cluster ₹33.69/h, of which ₹11.78/h allocated and **₹21.91/h (65%) idle**
 - [ ] AI incident agent: reads alerts, logs and metrics read-only, proposes fixes as GitOps pull requests for human approval
