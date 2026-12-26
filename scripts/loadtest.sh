@@ -3,7 +3,7 @@
 # Runs one stage per target rate (default 50,100,200,400,800 req/s, 2 min each), then prints:
 #   - k6's view per stage (client side): p50/p95/p99, failed %, dropped requests, PASS/FAIL against the SLO
 #   - Prometheus' view per stage (server side, the same metric the SLO rules use) and podinfo's CPU
-#   - the highest rate that stayed inside the SLO (p95 < 250 ms, < 1% failed)
+#   - the highest rate that stayed inside the SLO (99% under 250 ms, < 0.5% failed, nothing dropped)
 # Usage: scripts/loadtest.sh                       (about 11 min)
 #        STAGES=50,100 STAGE_SECONDS=60 scripts/loadtest.sh   (quick check, about 3 min)
 # Heavy stages can trip the latency burn-rate alerts (Discord). That is expected: it is the SLO doing its job.
