@@ -203,7 +203,7 @@ recovery) and gives a verdict:
 | Experiment | Fault | PASS when |
 |---|---|---|
 | `pod-kill` | kill 1 of the 4 podinfo pods, no grace period | the replacement pod is Ready and under 0.5% of requests failed during the fault (availability SLO) |
-| `network-delay` | +300 ms on everything one pod sends, for 90 s, then removed by Chaos Mesh | k6 sees more requests over 250 ms than in the baseline, Chaos Mesh removes the fault, and the recovery stage is back inside the SLO |
+| `network-delay` | +300 ms on everything one pod sends, for 90 s, then removed by Chaos Mesh | k6 sees more requests over 250 ms than in the baseline, the synthetic-probe alert fires, Chaos Mesh removes the fault, and the recovery stage is back inside the SLO |
 
 ```bash
 ./scripts/chaos.sh pod-kill        # ~6 min
@@ -229,6 +229,19 @@ synthetic probe, and alert on that as well. Experiments are validated against th
 Chaos Mesh CRD schemas before use. The chart generates its own TLS certificates on every render, so the
 Application ignores differences in those Secrets and webhook CA bundles (otherwise Argo CD would replace
 them on every refresh).
+
+### Synthetic probe (client-side latency)
+
+The game day above showed that the latency SLO cannot see network problems. A synthetic probe now
+measures podinfo from outside the pod: [blackbox_exporter](https://github.com/prometheus/blackbox_exporter)
+(`gitops/apps/blackbox-exporter.yaml`) requests `http://podinfo.demo:9898/` through the Service every 5 s
+with a new connection each time (`gitops/manifests/slo/synthetic-probe.yaml`), so the time includes DNS,
+connect and network. `PodinfoSyntheticLatencyHigh` pages via Discord when fewer than 90% of probes in the
+last minute succeeded under 250 ms, for 30 s (`synthetic-probe-rules.yaml`). With 12 samples a minute a
+burn-rate alert over hours is not meaningful, so this is a direct symptom alert. promtool tests replay the
+game day (one pod in four slow for 90 s): the alert fires 50 s into the fault and resolves about 25 s after
+it ends, and stays quiet when probes are healthy (`gitops/tests/prometheus/synthetic-probe-test.yaml`).
+`chaos.sh network-delay` now also checks that this alert fired.
 
 ### Cost guard
 
@@ -309,6 +322,7 @@ scripts/                     up / down / env / grafana / aks-token / alert-secre
 - [x] **Argo Rollouts canary with SLO-based automatic rollback** (see "Canary releases" above). **Verified live 26 Dec 2026:** a bad release (podinfo random errors) measured 9.5% and 14.4% 5xx on the canary pod and was rolled back automatically after about 2 minutes with 1 of 4 pods exposed; a good release passed 25% → 50% → 75% → 100% in 7 minutes and was promoted (analysis Successful)
 - [x] **k6 load test against the SLO** (see "Load test" above). **Verified live 26 Dec 2026:** 50 → 3200 req/s all inside the SLO with 0 failures (p95 3.2 ms); at 6400 req/s podinfo served 6210 req/s under 250 ms and the load generator itself became the bottleneck. Three script bugs found on the way and fixed (empty Job manifest with default settings, invalid k6 VU config above 4000 req/s, Prometheus window spilling into the previous stage)
 - [x] **Chaos Mesh game days** (see "Chaos experiments" above). **Verified live 27 Dec 2026:** pod-kill PASS (replacement Ready in 13 s, 0 of 5,001 requests failed); network-delay PASS (client saw 88.48% under 250 ms, below the 99% SLO, while the server-side SLI showed 100%: a monitoring gap found by the game day)
+- [ ] **Synthetic probe closing the game-day gap** (see "Synthetic probe" above): built and unit-tested (fires 50 s into a replayed fault); live check with `chaos.sh network-delay` pending
 - [ ] Velero backup/restore
 - [x] **OpenCost cost per namespace** (see "Cost per namespace" above). **Verified live 26 Dec 2026:** `cost-check.sh` 5/5; node prices within 1% of the Azure list price (D4ds_v4 ₹22.48/h, D2ds_v4 ₹11.21/h); cluster ₹33.69/h, of which ₹11.78/h allocated and **₹21.91/h (65%) idle**
 - [ ] AI incident agent: reads alerts, logs and metrics read-only, proposes fixes as GitOps pull requests for human approval
