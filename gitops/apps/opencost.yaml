@@ -1,0 +1,27 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: opencost
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"   # after kube-prometheus-stack (ServiceMonitor CRD, Prometheus)
+spec:
+  project: default
+  sources:
+    - repoURL: https://opencost.github.io/opencost-helm-chart
+      chart: opencost
+      targetRevision: "2.5.37"   # OpenCost 1.122.0
+      helm:
+        releaseName: opencost
+        valueFiles:
+          - $values/gitops/values/opencost.yaml
+    - repoURL: https://github.com/ved2278/aks-sre-platform.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: opencost
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: [CreateNamespace=true, SkipDryRunOnMissingResource=true]
+    retry: { limit: 10, backoff: { duration: 30s, factor: 1, maxDuration: 30s } }

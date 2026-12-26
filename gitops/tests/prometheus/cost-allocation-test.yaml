@@ -1,0 +1,34 @@
+# promtool unit tests for cost per namespace. Prices as in gitops/values/opencost.yaml:
+# INR 3.6895 per vCPU-hour, 0.49452 per GiB-hour; system node D2ds_v4, apps node D4ds_v4.
+rule_files: [cost-allocation.yaml]
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      # node prices (OpenCost exports one series per node)
+      - { series: 'node_cpu_hourly_cost{node="sys",instance_type="Standard_D2ds_v4"}', values: '3.6895x10' }
+      - { series: 'node_ram_hourly_cost{node="sys",instance_type="Standard_D2ds_v4"}', values: '0.49452x10' }
+      - { series: 'node_total_hourly_cost{node="sys",instance_type="Standard_D2ds_v4"}', values: '11.33496x10' }
+      - { series: 'node_cpu_hourly_cost{node="apps",instance_type="Standard_D4ds_v4"}', values: '3.6895x10' }
+      - { series: 'node_ram_hourly_cost{node="apps",instance_type="Standard_D4ds_v4"}', values: '0.49452x10' }
+      - { series: 'node_total_hourly_cost{node="apps",instance_type="Standard_D4ds_v4"}', values: '22.66992x10' }
+      # demo: 0.5 vCPU + 1 GiB on apps; observability: 1 vCPU + 4 GiB on apps and 0.2 vCPU + 0.5 GiB on sys
+      - { series: 'container_cpu_allocation{namespace="demo",pod="p1",container="c",node="apps"}', values: '0.5x10' }
+      - { series: 'container_memory_allocation_bytes{namespace="demo",pod="p1",container="c",node="apps"}', values: '1073741824x10' }
+      - { series: 'container_cpu_allocation{namespace="observability",pod="p2",container="c",node="apps"}', values: '1x10' }
+      - { series: 'container_memory_allocation_bytes{namespace="observability",pod="p2",container="c",node="apps"}', values: '4294967296x10' }
+      - { series: 'container_cpu_allocation{namespace="observability",pod="p3",container="c",node="sys"}', values: '0.2x10' }
+      - { series: 'container_memory_allocation_bytes{namespace="observability",pod="p3",container="c",node="sys"}', values: '536870912x10' }
+    promql_expr_test:
+      - expr: cost:cluster_hourly:sum            # 11.33496 + 22.66992
+        eval_time: 5m
+        exp_samples: [ { labels: 'cost:cluster_hourly:sum', value: 34.00488 } ]
+      - expr: cost:namespace_hourly:sum{namespace="demo"}           # 0.5*3.6895 + 1*0.49452
+        eval_time: 5m
+        exp_samples: [ { labels: 'cost:namespace_hourly:sum{namespace="demo"}', value: 2.33927 } ]
+      - expr: cost:namespace_hourly:sum{namespace="observability"}  # 1.2*3.6895 + 4.5*0.49452
+        eval_time: 5m
+        exp_samples: [ { labels: 'cost:namespace_hourly:sum{namespace="observability"}', value: 6.65274 } ]
+      - expr: cost:idle_hourly:sum               # 34.00488 - 2.33927 - 6.65274
+        eval_time: 5m
+        exp_samples: [ { labels: 'cost:idle_hourly:sum', value: 25.01287 } ]

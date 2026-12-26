@@ -114,6 +114,7 @@ terraform -chdir=infra/terraform/persistent init && terraform -chdir=infra/terra
 ./scripts/deadman-check.sh      # dead-man's switch: Watchdog reaches healthchecks.io and the check is up
 ./scripts/canary-check.sh       # Argo Rollouts: controller up, podinfo Rollout stable, analysis query has data
 ./scripts/canary-watch.sh       # follow a canary release until it finishes or rolls back
+./scripts/cost-check.sh         # OpenCost: node prices match the Azure list price, cost per namespace adds up
 ./scripts/grafana-azure-check.sh   # Workload Identity: Grafana -> Azure Monitor without a secret
 ./scripts/azure-audit.sh > azure-audit.txt   # read-only Azure review, IDs masked
 ./scripts/down.sh               # drain user nodes, destroy the cluster, verify the state is empty; billing stops
@@ -144,6 +145,19 @@ git commit -qam "game day: good podinfo release" && git push -q
 ./scripts/canary-watch.sh                                   # expect: Release finished (about 7 min)
 git revert --no-edit HEAD && git push -q
 ```
+
+### Cost per namespace (OpenCost)
+
+**OpenCost** (`gitops/apps/opencost.yaml`) turns the platform's own Prometheus data into money: each
+container costs what it is allocated (the larger of its request and its usage) times its node's price.
+The Grafana dashboard **Cost per namespace (OpenCost, INR)** shows the cluster's hourly cost, the 30-day
+cost if left on, cost per namespace, and the idle share (nodes paid for but not allocated).
+
+No Azure credentials are involved. OpenCost's accurate Azure pricing needs a service principal with
+Rate Card access, so `gitops/values/opencost.yaml` uses custom pricing instead, filled from Azure's
+public Retail Prices API (Central India, Linux pay-as-you-go: D2ds_v4 ₹11.33/h, D4ds_v4 ₹22.67/h) and
+split into ₹3.6895 per vCPU-hour and ₹0.49452 per GiB-hour. The cost rules are unit-tested with promtool
+(`gitops/tests/prometheus/cost-allocation-test.yaml`). Not included: load balancer, public IP, egress.
 
 ### Cost guard
 
@@ -183,7 +197,7 @@ gitops/values/               Helm values (Prometheus stack, Loki, Alloy)
 gitops/manifests/            SLO rules, Grafana dashboard, synthetic traffic
 docs/runbooks/               Alert runbooks
 docs/postmortems/            Incident write-ups
-scripts/                     up / down / env / grafana / aks-token / alert-secret / uptime / alert-timeline / netpol-check / policy-report / policy-enforce-check / appproject-check / deadman-* / canary-* / grafana-azure-* / azure-audit
+scripts/                     up / down / env / grafana / aks-token / alert-secret / uptime / alert-timeline / netpol-check / policy-report / policy-enforce-check / appproject-check / deadman-* / canary-* / cost-check / grafana-azure-* / azure-audit
 .github/workflows/           validate: terraform fmt + validate, YAML, promtool
 ```
 
