@@ -39,6 +39,7 @@ tests:
             exp_annotations:
               summary: "podinfo pod p2 is slow as clients see it"
               description: "Only 0% of synthetic probes to p2 succeeded in under 250 ms over 1 minute (alert below 90%). The server-side SLI may still look healthy: check the pod's network path."
+              runbook_url: https://github.com/ved2278/aks-sre-platform/blob/main/docs/runbooks/podinfo-synthetic-latency.md
       - eval_time: 6m
         alertname: PodinfoSyntheticLatencyHigh
         exp_alerts: []
@@ -76,7 +77,9 @@ tests:
             exp_annotations:
               summary: "No synthetic probe results for podinfo"
               description: "blackbox-exporter, its Probe or its ScrapeConfig is not producing probe_success; the client-side latency alert cannot fire."
+              runbook_url: https://github.com/ved2278/aks-sre-platform/blob/main/docs/runbooks/podinfo-synthetic-latency.md
           - exp_labels: { job: podinfo-synthetic, severity: warning }
             exp_annotations:
               summary: "No synthetic probe results for podinfo"
               description: "blackbox-exporter, its Probe or its ScrapeConfig is not producing probe_success; the client-side latency alert cannot fire."
+              runbook_url: https://github.com/ved2278/aks-sre-platform/blob/main/docs/runbooks/podinfo-synthetic-latency.md

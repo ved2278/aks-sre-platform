@@ -20,3 +20,4 @@ spec:
           annotations:
             summary: "AKS cluster has been up {{ $value | humanizeDuration }}"
             description: "It bills about Rs 37/hour while it exists. Run scripts/down.sh if you are finished."
+            runbook_url: https://github.com/ved2278/aks-sre-platform/blob/main/docs/runbooks/cluster-up-too-long.md
