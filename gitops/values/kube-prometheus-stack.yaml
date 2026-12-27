@@ -72,6 +72,11 @@ alertmanager:
       group_interval: 5m
       repeat_interval: 4h
       routes:
+        # AI incident agent (gitops/manifests/sre-agent): gets every critical SLO alert first, then
+        # `continue` lets the same alert reach the Discord route below as before.
+        - receiver: sre-agent
+          matchers: ['severity = "critical"', 'slo =~ ".+"']
+          continue: true
         # Cost guard (gitops/manifests/slo/cost-guard-rules.yaml): remind every hour while a session runs on.
         - receiver: discord
           matchers: ['alertname = "ClusterUpTooLong"']
@@ -84,6 +89,11 @@ alertmanager:
         discord_configs:
           - webhook_url_file: /etc/alertmanager/secrets/alertmanager-discord/url
             send_resolved: true
+      - name: sre-agent
+        webhook_configs:
+          - url: http://sre-agent.sre-agent.svc:8080/alert
+            send_resolved: false
+            timeout: 10s
 
 grafana:
   nodeSelector: { workload: apps }

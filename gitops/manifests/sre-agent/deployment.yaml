@@ -1,0 +1,60 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sre-agent
+  labels: { app: sre-agent }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: sre-agent } }
+  template:
+    metadata:
+      labels: { app: sre-agent }
+    spec:
+      serviceAccountName: sre-agent
+      nodeSelector: { workload: apps }
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534        # nobody: the official python image would otherwise run as root
+        runAsGroup: 65534
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: agent
+          image: python:3.13.18-slim   # standard library only: nothing to install, no image to build
+          command: ["python3", "/app/agent.py"]
+          env:
+            - { name: PYTHONDONTWRITEBYTECODE, value: "1" }
+            - { name: PYTHONUNBUFFERED, value: "1" }
+            - { name: DRY_RUN, value: "false" }
+          ports: [ { name: http, containerPort: 8080 } ]
+          readinessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 10 }
+          livenessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 30 }
+          resources:
+            requests: { cpu: 10m, memory: 48Mi }
+            limits: { memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: code, mountPath: /app, readOnly: true }
+            - { name: llm-key, mountPath: /secrets/llm, readOnly: true }
+            - { name: discord, mountPath: /secrets/discord, readOnly: true }
+            - { name: github, mountPath: /secrets/github, readOnly: true }
+      volumes:
+        - name: code
+          configMap: { name: sre-agent-code }
+        # Secrets are created by scripts/agent-secrets.sh from ~/.secrets and the llm namespace (never in Git).
+        # optional: without one, that part is skipped (no GitHub token = diagnosis only).
+        - name: llm-key
+          secret: { secretName: sre-agent-llm, optional: true }
+        - name: discord
+          secret: { secretName: sre-agent-discord, optional: true }
+        - name: github
+          secret: { secretName: sre-agent-github, optional: true }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: sre-agent, labels: { app: sre-agent } }
+spec:
+  selector: { app: sre-agent }
+  ports: [ { name: http, port: 8080, targetPort: http } ]

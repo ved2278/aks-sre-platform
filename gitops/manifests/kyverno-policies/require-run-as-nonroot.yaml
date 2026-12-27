@@ -10,7 +10,7 @@ spec:
     resourceRules:
       - { apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [pods] }
     namespaceSelector:               # the namespaces we manage; kube-system is AKS's, default is unused
-      matchExpressions: [ { key: kubernetes.io/metadata.name, operator: In, values: [demo, llm, observability, argocd] } ]
+      matchExpressions: [ { key: kubernetes.io/metadata.name, operator: In, values: [demo, llm, observability, argocd, sre-agent] } ]
   validations:
     - message: "Pods or every container must set runAsNonRoot: true."
       expression: >-

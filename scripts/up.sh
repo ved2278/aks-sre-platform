@@ -27,7 +27,7 @@ kubectl apply -f gitops/root-app.yaml
 
 # Wait for the apps the game-day and check scripts need (on a new cluster Argo CD takes about 5-10
 # minutes; podinfo comes last because it waits for the Prometheus CRDs). Not fatal: those scripts check again.
-WANT="kube-prometheus-stack slo traffic podinfo podinfo-rollout argo-rollouts chaos-mesh blackbox-exporter"
+WANT="kube-prometheus-stack slo traffic podinfo podinfo-rollout argo-rollouts chaos-mesh blackbox-exporter sre-agent"
 echo "Waiting for Argo CD to sync: $WANT (up to 12 min)..."
 for _ in $(seq 72); do
   NOT=""
@@ -39,5 +39,6 @@ for _ in $(seq 72); do
   sleep 10
 done
 [ -z "$NOT" ] || echo "Still syncing after 12 min:$NOT"
+./scripts/agent-secrets.sh   # sre-agent: Discord, LLM key (llm sessions) and optional GitHub token
 
 echo "Cluster is up and billing (about Rs 37/hour). Check with scripts/uptime.sh; run scripts/down.sh when you finish."

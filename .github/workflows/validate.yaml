@@ -33,6 +33,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Script tests (alert timeline)
         run: python3 -m doctest scripts/alert_timeline.py && echo "doctests passed"
+      - name: sre-agent tests (fake Prometheus, Loki, Kubernetes, GitHub, LLM and Discord)
+        run: python3 -m unittest discover -s tests/sre-agent -v
       - name: All YAML parses
         run: python3 .github/scripts/check_yaml.py
       - name: Kyverno policy tests
