@@ -7,7 +7,7 @@ Everything is code: the cluster comes up with one command, every change goes thr
 
 > **Status (Dec 2026):** foundation, GitOps, observability and SLO alerting are done and demonstrated in a real incident ([postmortem](docs/postmortems/2026-12-22-podinfo-error-budget-burn.md)).
 > **Also runs [Project 2](https://github.com/ved2278/llm-platform-k8s):** a self-hosted LLM and RAG platform deployed by the same Argo CD onto an optional llm node pool.
-> Done since: canary releases, OpenCost, k6 load tests, Chaos Mesh game days, synthetic probes and an AI incident agent. Next: secure CI/CD for workloads ([roadmap](#roadmap)).
+> Done since, all verified live: canary releases, OpenCost, k6 load tests, Chaos Mesh game days, synthetic probes, an AI incident agent and signed-image enforcement with deploy PRs ([roadmap](#roadmap)).
 
 ---
 
@@ -311,6 +311,11 @@ CI checks the policy offline (third-party image not matched, our image by tag re
 Kyverno CRD schema; `scripts/signed-images-check.sh` tests it live with server-side dry runs: the signed
 image admitted, an unsigned image and an image by tag denied, a third-party image admitted.
 
+**Verified live 27 Dec 2026:** the CI run built, scanned, signed and opened deploy PR #5 by itself; after the
+merge Argo CD rolled out `rag-api@sha256:25850efb…` and Kyverno admitted it after checking the signature.
+`signed-images-check.sh`: **6/6**, including an unsigned image pushed under our name being refused with
+"must be signed by the llm-platform-k8s rag-api workflow on main".
+
 ### Cost guard
 
 The cluster bills about ₹37/hour while it exists. A forgotten session on 26 Dec 2026 ran 7.5 hours idle
@@ -387,7 +392,7 @@ scripts/                     up / down / env / grafana / aks-token / alert-secre
 - [x] **Dead-man's switch** (`gitops/manifests/slo/deadman-alertmanagerconfig.yaml`): the always-firing Watchdog alert pings healthchecks.io every 5 minutes, so a dead Prometheus or Alertmanager is noticed; `down.sh` pauses the check. **Verified live 25 Dec 2026:** `deadman-check.sh` 5/5 (operator merged the route, 0 failed webhooks, check up), then paused after teardown with no false alarm
 - [x] **Safe teardown**: `down.sh` pre-drains, checks the state is empty and explains recovery; `uptime.sh` never reports "nothing is billing" when it cannot check (see Problems solved)
 - [ ] Egress NetworkPolicies for `observability`/`argocd`: deferred on purpose. They need Discord, healthchecks.io, Azure and GitHub, and plain NetworkPolicy can only allow IP ranges, so the rule would be "443 anywhere" (little gain, real risk to scraping). Domain-based (FQDN) egress on AKS needs Advanced Container Networking Services, a paid per-node-hour add-on
-- [ ] **Secure CI/CD for workloads** (see "Signed images" above): Trivy + cosign keyless signing in Project 2's CI, Kyverno refuses our images unless that workflow signed them, deploys are digest PRs from CI (no cluster credentials in CI); built and checked offline, live check pending
+- [x] **Secure CI/CD for workloads** (see "Signed images" above): Trivy + cosign keyless signing in Project 2's CI, Kyverno refuses our images unless that workflow signed them, deploys are digest PRs from CI (no cluster credentials in CI). **Verified live 27 Dec 2026:** deploy PR #5 opened by CI, signed image admitted, unsigned image refused, `signed-images-check.sh` 6/6
 - [x] **Argo Rollouts canary with SLO-based automatic rollback** (see "Canary releases" above). **Verified live 26 Dec 2026:** a bad release (podinfo random errors) measured 9.5% and 14.4% 5xx on the canary pod and was rolled back automatically after about 2 minutes with 1 of 4 pods exposed; a good release passed 25% → 50% → 75% → 100% in 7 minutes and was promoted (analysis Successful)
 - [x] **k6 load test against the SLO** (see "Load test" above). **Verified live 26 Dec 2026:** 50 → 3200 req/s all inside the SLO with 0 failures (p95 3.2 ms); at 6400 req/s podinfo served 6210 req/s under 250 ms and the load generator itself became the bottleneck. Three script bugs found on the way and fixed (empty Job manifest with default settings, invalid k6 VU config above 4000 req/s, Prometheus window spilling into the previous stage)
 - [x] **Chaos Mesh game days** (see "Chaos experiments" above). **Verified live 27 Dec 2026:** pod-kill PASS (replacement Ready in 13 s, 0 of 5,001 requests failed); network-delay PASS (client saw 88.48% under 250 ms, below the 99% SLO, while the server-side SLI showed 100%: a monitoring gap found by the game day)
