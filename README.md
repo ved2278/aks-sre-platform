@@ -296,6 +296,21 @@ read -rsp "GitHub token: " T; echo; printf '%s' "$T" > ~/.secrets/github-agent-t
 ./scripts/agent-check.sh                           # TEST alert: diagnosis to Discord, never a PR
 ```
 
+### Signed images (supply chain)
+
+Our own images can only run if our own CI signed them. Project 2's
+[rag-api workflow](https://github.com/ved2278/llm-platform-k8s/blob/main/.github/workflows/rag-api.yaml) tests,
+builds, scans with Trivy (fails on fixable HIGH/CRITICAL), pushes to GHCR and signs the image keyless with
+cosign, using GitHub's OIDC identity (no stored keys or secrets). Kyverno's
+`require-signed-images` ImageValidatingPolicy (`gitops/manifests/kyverno-policies/`) then checks every pod in
+the managed namespaces: an image under `ghcr.io/ved2278/` must be referenced by digest and carry a signature
+from that workflow on `main`, recorded in the public Rekor log, or the pod is refused. Deploys are pull
+requests too: after signing, the workflow opens a PR that pins the new digest in Git, and Argo CD rolls it
+out once a human merges it, so CI never holds cluster credentials. Third-party images are pinned by digest.
+CI checks the policy offline (third-party image not matched, our image by tag refused) and against the
+Kyverno CRD schema; `scripts/signed-images-check.sh` tests it live with server-side dry runs: the signed
+image admitted, an unsigned image and an image by tag denied, a third-party image admitted.
+
 ### Cost guard
 
 The cluster bills about ₹37/hour while it exists. A forgotten session on 26 Dec 2026 ran 7.5 hours idle
@@ -372,7 +387,7 @@ scripts/                     up / down / env / grafana / aks-token / alert-secre
 - [x] **Dead-man's switch** (`gitops/manifests/slo/deadman-alertmanagerconfig.yaml`): the always-firing Watchdog alert pings healthchecks.io every 5 minutes, so a dead Prometheus or Alertmanager is noticed; `down.sh` pauses the check. **Verified live 25 Dec 2026:** `deadman-check.sh` 5/5 (operator merged the route, 0 failed webhooks, check up), then paused after teardown with no false alarm
 - [x] **Safe teardown**: `down.sh` pre-drains, checks the state is empty and explains recovery; `uptime.sh` never reports "nothing is billing" when it cannot check (see Problems solved)
 - [ ] Egress NetworkPolicies for `observability`/`argocd`: deferred on purpose. They need Discord, healthchecks.io, Azure and GitHub, and plain NetworkPolicy can only allow IP ranges, so the rule would be "443 anywhere" (little gain, real risk to scraping). Domain-based (FQDN) egress on AKS needs Advanced Container Networking Services, a paid per-node-hour add-on
-- [ ] Workload CI/CD with OIDC deploys (read-only drift check is done; Trivy + cosign are done in Project 2)
+- [ ] **Secure CI/CD for workloads** (see "Signed images" above): Trivy + cosign keyless signing in Project 2's CI, Kyverno refuses our images unless that workflow signed them, deploys are digest PRs from CI (no cluster credentials in CI); built and checked offline, live check pending
 - [x] **Argo Rollouts canary with SLO-based automatic rollback** (see "Canary releases" above). **Verified live 26 Dec 2026:** a bad release (podinfo random errors) measured 9.5% and 14.4% 5xx on the canary pod and was rolled back automatically after about 2 minutes with 1 of 4 pods exposed; a good release passed 25% → 50% → 75% → 100% in 7 minutes and was promoted (analysis Successful)
 - [x] **k6 load test against the SLO** (see "Load test" above). **Verified live 26 Dec 2026:** 50 → 3200 req/s all inside the SLO with 0 failures (p95 3.2 ms); at 6400 req/s podinfo served 6210 req/s under 250 ms and the load generator itself became the bottleneck. Three script bugs found on the way and fixed (empty Job manifest with default settings, invalid k6 VU config above 4000 req/s, Prometheus window spilling into the previous stage)
 - [x] **Chaos Mesh game days** (see "Chaos experiments" above). **Verified live 27 Dec 2026:** pod-kill PASS (replacement Ready in 13 s, 0 of 5,001 requests failed); network-delay PASS (client saw 88.48% under 250 ms, below the 99% SLO, while the server-side SLI showed 100%: a monitoring gap found by the game day)

@@ -1,0 +1,6 @@
+# Ours, but referenced by tag: refused before any signature lookup (a tag can be moved; a digest cannot).
+apiVersion: v1
+kind: Pod
+metadata: { name: ours-by-tag, namespace: llm }
+spec:
+  containers: [ { name: c, image: "ghcr.io/ved2278/rag-api:latest" } ]
