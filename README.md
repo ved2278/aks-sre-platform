@@ -280,6 +280,15 @@ Loki, LiteLLM and HTTPS to public addresses (GitHub, Discord, the AKS API). Kyve
 its namespace too. 13 unit tests run it against fake Prometheus, Loki, Kubernetes, GitHub, LLM and Discord
 servers in CI (`tests/sre-agent/test_agent.py`). The first live run (27 Dec 2026) diagnosed both latency alerts within 3 minutes but showed two flaws, fixed since: it diagnosed once per pod instead of once per alert, and it did not log GitHub's reason for refusing (a token without Contents: Read and write).
 
+**Verified live 27 Dec 2026 (full demo):** a "bad release" commit turned on podinfo's random delay
+(every request waits 0-4 s). The canary's analysis checks only 5xx errors, so it started promoting it.
+Timeline: canary pod up 12:44:36, `PodinfoSyntheticLatencyHigh` fired 12:45:10 (the per-pod probe caught
+the single canary pod), the agent started 12:45:38 and opened
+[PR #26](https://github.com/ved2278/aks-sre-platform/pull/26) at **12:46:13**, about 2 minutes after the bad
+version appeared. The PR removed exactly the one bad line and restored `podinfo.yaml` byte for byte.
+After it was merged the Rollout went back to Healthy and the alert cleared within about 2 minutes. One
+diagnosis, one Discord message, one PR; no human involved until the review.
+
 ```bash
 # once: a fine-grained GitHub token for ved2278/aks-sre-platform only (Contents and Pull requests: read and write)
 read -rsp "GitHub token: " T; echo; printf '%s' "$T" > ~/.secrets/github-agent-token; unset T; chmod 600 ~/.secrets/github-agent-token
@@ -370,7 +379,7 @@ scripts/                     up / down / env / grafana / aks-token / alert-secre
 - [x] **Synthetic probe closing the game-day gap** (see "Synthetic probe" above). First live run showed a Service-level probe misses one bad pod (1 slow probe in 18). Now every pod is probed. **Verified live 27 Dec 2026:** the delayed pod measured 0% under 250 ms and `PodinfoSyntheticLatencyHigh` fired to Discord while the server-side SLI showed 100%
 - [ ] Velero backup/restore
 - [x] **OpenCost cost per namespace** (see "Cost per namespace" above). **Verified live 26 Dec 2026:** `cost-check.sh` 5/5; node prices within 1% of the Azure list price (D4ds_v4 ₹22.48/h, D2ds_v4 ₹11.21/h); cluster ₹33.69/h, of which ₹11.78/h allocated and **₹21.91/h (65%) idle**
-- [ ] **AI incident agent** (see "AI incident agent" above): built with 13 unit tests; first live run diagnosed both latency alerts (PR step blocked by a read-only token, now reported clearly); full demo pending
+- [x] **AI incident agent** (see "AI incident agent" above). **Verified live 27 Dec 2026:** caught a slow canary release and opened a correct revert PR (#26) about 2 minutes after the bad version appeared; merged by a human, service recovered
 
 ---
 Built by **Ved Prakash** · [GitHub](https://github.com/ved2278) · [Portfolio](https://ved2278.github.io/ved-portfolio) · [LinkedIn](https://linkedin.com/in/ved2278)
