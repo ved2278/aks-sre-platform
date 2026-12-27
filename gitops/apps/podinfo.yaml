@@ -26,7 +26,6 @@ spec:
           message: ""    # canary game day (good release): any text here is a harmless new version
         faults:
           error: false   # canary game day (bad release): true makes the new version fail some requests
-          delay: true    # sre-agent demo: bad release, every request waits 0-4 s
         serviceMonitor:
           enabled: true
           interval: 15s
