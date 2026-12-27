@@ -31,6 +31,7 @@ class Fake:
         self.latest_for_file = BAD
         self.recent = True
         self.open_prs = []
+        self.refs_status = 201
 
 
 def make_handler(fake):
@@ -93,6 +94,8 @@ def make_handler(fake):
                 self.end_headers()
                 return
             if u.path == "/gh/repos/o/r/git/refs":
+                if fake.refs_status == 403:
+                    return self._json(403, {"message": "Resource not accessible by personal access token"})
                 return self._json(201, {})
             if u.path == "/gh/repos/o/r/pulls":
                 fake.pr = body
@@ -150,6 +153,19 @@ class AgentTest(unittest.TestCase):
                               {**self.alert(alertname="ClusterUpTooLong"), "fingerprint": "f5"}]}
         self.assertEqual([a["fingerprint"] for a in agent.select_alerts(payload, d)], ["f1"])
         self.assertEqual(agent.select_alerts(payload, d), [], "the same alert is diagnosed once per hour")
+
+    def test_one_diagnosis_per_alert_name_not_per_pod(self):
+        d = agent.Dedupe()
+        per_pod = [{**self.alert(alertname="PodinfoSyntheticLatencyHigh", pod=f"p{i}"), "fingerprint": f"pod{i}"} for i in range(4)]
+        self.assertEqual(len(agent.select_alerts({"alerts": per_pod}, d)), 1)
+        self.assertEqual(len(agent.select_alerts({"alerts": [self.alert()]}, d)), 1, "a different alert name still gets its own")
+
+    def test_github_refusal_reason_is_reported(self):
+        self.fake.refs_status = 403
+        agent.handle(self.cfg, self.alert())
+        self.assertEqual(self.fake.writes, [])
+        self.assertIn("could not create branch (403: Resource not accessible by personal access token)"
+                      " (the token needs Contents: Read and write)", self.fake.discord[0])
 
     def test_diagnoses_and_opens_revert_pr(self):
         agent.handle(self.cfg, self.alert())

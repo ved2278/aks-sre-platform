@@ -27,7 +27,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 SKIP_ALERTS = {"Watchdog", "ClusterUpTooLong"}  # heartbeat and cost reminder: nothing to diagnose
 FIX_PATHS = ("gitops/apps/podinfo.yaml", "gitops/manifests/podinfo-rollout/")  # files a revert PR may touch
 FIX_WINDOW_MIN = 90       # only a commit this recent is a revert candidate
-DEDUPE_SECONDS = 3600     # one diagnosis per alert fingerprint per hour
+DEDUPE_SECONDS = 3600     # one diagnosis per alert name (and namespace) per hour, not one per pod
 PROMPT_CHARS = 6000       # evidence budget: the model has a 4096-token context
 
 
@@ -216,6 +216,15 @@ def ask_llm(cfg, prompt):
 
 # ---------- proposed fix (fixed playbook, never LLM-chosen) ----------
 
+REVERT_LOCK = threading.Lock()  # two alerts at once must not both try to revert the same commit
+
+
+def gh_reason(st, body):
+    """HTTP status plus GitHub's own message, e.g. '403: Resource not accessible by personal access token'."""
+    msg = body.get("message") if isinstance(body, dict) else None
+    return f"{st}: {msg}" if msg else str(st)
+
+
 def gh_headers(cfg):
     h = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
     if cfg.github_token:
@@ -233,7 +242,7 @@ def propose_revert(cfg, commit, alert, diagnosis):
     sha, short = commit["sha"], commit["sha"][:7]
     st, detail = http("GET", f"{api}/repos/{repo}/commits/{sha}", headers=h)
     if st != 200 or not isinstance(detail, dict):
-        return None, f"could not read commit {short} ({st})"
+        return None, f"could not read commit {short} ({gh_reason(st, detail)})"
     parent = detail["parents"][0]["sha"]
     files = detail.get("files", [])
     for f in files:
@@ -251,10 +260,11 @@ def propose_revert(cfg, commit, alert, diagnosis):
         return None, f"dry run: would open a PR reverting {short} ({', '.join(f['filename'] for f in files)})"
     st, ref = http("GET", f"{api}/repos/{repo}/git/ref/heads/main", headers=h)
     if st != 200:
-        return None, f"could not read main ({st})"
-    st, _ = http("POST", f"{api}/repos/{repo}/git/refs", body={"ref": f"refs/heads/{branch}", "sha": ref["object"]["sha"]}, headers=h)
+        return None, f"could not read main ({gh_reason(st, ref)})"
+    st, resp = http("POST", f"{api}/repos/{repo}/git/refs", body={"ref": f"refs/heads/{branch}", "sha": ref["object"]["sha"]}, headers=h)
     if st not in (201, 422):  # 422: branch left from an earlier attempt, reuse it
-        return None, f"could not create branch ({st})"
+        hint = " (the token needs Contents: Read and write)" if st == 403 else ""
+        return None, f"could not create branch ({gh_reason(st, resp)}){hint}"
     for f in files:
         path = urllib.parse.quote(f["filename"])
         st, cur = http("GET", f"{api}/repos/{repo}/contents/{path}?ref={branch}", headers=h)
@@ -265,7 +275,7 @@ def propose_revert(cfg, commit, alert, diagnosis):
         else:
             st, old = http("GET", f"{api}/repos/{repo}/contents/{path}?ref={parent}", headers=h)
             if st != 200:
-                return None, f"could not read {f['filename']} before {short} ({st})"
+                return None, f"could not read {f['filename']} before {short} ({gh_reason(st, old)})"
             st, _ = http("PUT", f"{api}/repos/{repo}/contents/{path}", headers=h,
                          body={"message": f"Revert {short}: restore {f['filename']}", "content": old["content"].replace("\n", ""),
                                "sha": cur_sha, "branch": branch})
@@ -280,7 +290,8 @@ def propose_revert(cfg, commit, alert, diagnosis):
                   body={"title": f"Revert {short}: {commit['message'][:60]} (proposed by sre-agent)", "head": branch, "base": "main", "body": body})
     if st == 201 and isinstance(pr, dict):
         return pr.get("html_url"), "revert PR opened for review"
-    return None, f"could not open the PR ({st})"
+    hint = " (the token needs Pull requests: Read and write)" if st == 403 else ""
+    return None, f"could not open the PR ({gh_reason(st, pr)}){hint}"
 
 
 # ---------- output ----------
@@ -311,7 +322,8 @@ def handle(cfg, alert):
         if test:
             fix = f"Test alert: would consider reverting {commits[0]['sha'][:7]} ({commits[0]['message']}); no PR opened."
         else:
-            url, reason = propose_revert(cfg, commits[0], alert, diagnosis)
+            with REVERT_LOCK:
+                url, reason = propose_revert(cfg, commits[0], alert, diagnosis)
             fix = f"{reason}: {url}" if url else reason
     head = f"**sre-agent{' [TEST]' if test else ''}: {name}**"
     post_discord(cfg, f"{head}\n{diagnosis}\n\n**Proposed fix:** {fix}")
@@ -339,7 +351,9 @@ def select_alerts(payload, dedupe):
         labels = a.get("labels", {})
         if a.get("status") != "firing" or labels.get("severity") != "critical" or labels.get("alertname") in SKIP_ALERTS:
             continue
-        key = a.get("fingerprint") or json.dumps(labels, sort_keys=True)
+        # One per alert name: PodinfoSyntheticLatencyHigh fires once per pod, which gave 4 diagnoses,
+        # 4 Discord messages and 4 PR attempts in the 27 Dec 2026 demo.
+        key = f"{labels.get('alertname')}/{labels.get('namespace', '')}"
         if dedupe.first(key):
             out.append(a)
     return out
