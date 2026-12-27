@@ -277,8 +277,8 @@ may change, nothing is reverted if a later commit touched the same file, and log
 model marked as untrusted data. Without the llm pool the agent still posts the raw evidence; without a
 GitHub token it only diagnoses. Its NetworkPolicies allow only Alertmanager in, and out only DNS, Prometheus,
 Loki, LiteLLM and HTTPS to public addresses (GitHub, Discord, the AKS API). Kyverno's policies now cover
-its namespace too. 11 unit tests run it against fake Prometheus, Loki, Kubernetes, GitHub, LLM and Discord
-servers in CI (`tests/sre-agent/test_agent.py`).
+its namespace too. 13 unit tests run it against fake Prometheus, Loki, Kubernetes, GitHub, LLM and Discord
+servers in CI (`tests/sre-agent/test_agent.py`). The first live run (27 Dec 2026) diagnosed both latency alerts within 3 minutes but showed two flaws, fixed since: it diagnosed once per pod instead of once per alert, and it did not log GitHub's reason for refusing (a token without Contents: Read and write).
 
 ```bash
 # once: a fine-grained GitHub token for ved2278/aks-sre-platform only (Contents and Pull requests: read and write)
@@ -370,7 +370,7 @@ scripts/                     up / down / env / grafana / aks-token / alert-secre
 - [x] **Synthetic probe closing the game-day gap** (see "Synthetic probe" above). First live run showed a Service-level probe misses one bad pod (1 slow probe in 18). Now every pod is probed. **Verified live 27 Dec 2026:** the delayed pod measured 0% under 250 ms and `PodinfoSyntheticLatencyHigh` fired to Discord while the server-side SLI showed 100%
 - [ ] Velero backup/restore
 - [x] **OpenCost cost per namespace** (see "Cost per namespace" above). **Verified live 26 Dec 2026:** `cost-check.sh` 5/5; node prices within 1% of the Azure list price (D4ds_v4 ₹22.48/h, D2ds_v4 ₹11.21/h); cluster ₹33.69/h, of which ₹11.78/h allocated and **₹21.91/h (65%) idle**
-- [ ] **AI incident agent** (see "AI incident agent" above): built with 11 unit tests (diagnosis, revert PR, guardrails); live run with the llm pool pending
+- [ ] **AI incident agent** (see "AI incident agent" above): built with 13 unit tests; first live run diagnosed both latency alerts (PR step blocked by a read-only token, now reported clearly); full demo pending
 
 ---
 Built by **Ved Prakash** · [GitHub](https://github.com/ved2278) · [Portfolio](https://ved2278.github.io/ved-portfolio) · [LinkedIn](https://linkedin.com/in/ved2278)
