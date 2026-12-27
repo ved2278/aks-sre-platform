@@ -250,6 +250,12 @@ Sampling through a Service is too weak to catch a single bad replica. promtool t
 per-pod alert fires 35 s into the fault and resolves 50 s after it ends, while the Service probe stays at
 91.7% (`gitops/tests/prometheus/synthetic-probe-test.yaml`). `chaos.sh network-delay` checks that it fired.
 
+**Verified live 27 Dec 2026:** in a new `chaos.sh network-delay` run k6 saw 84.06% of requests under 250 ms
+during the fault while the server-side SLI still showed 100%. The probe sent straight to the delayed pod
+measured **0%** under 250 ms, `PodinfoSyntheticLatencyHigh` fired and went to Discord, and the verdict was
+PASS. The Service-level probe reached 42% this time against 92% in the earlier run: how often it hits the
+bad pod is luck, which is why the alert is per pod.
+
 ### Cost guard
 
 The cluster bills about ₹37/hour while it exists. A forgotten session on 26 Dec 2026 ran 7.5 hours idle
@@ -329,7 +335,7 @@ scripts/                     up / down / env / grafana / aks-token / alert-secre
 - [x] **Argo Rollouts canary with SLO-based automatic rollback** (see "Canary releases" above). **Verified live 26 Dec 2026:** a bad release (podinfo random errors) measured 9.5% and 14.4% 5xx on the canary pod and was rolled back automatically after about 2 minutes with 1 of 4 pods exposed; a good release passed 25% → 50% → 75% → 100% in 7 minutes and was promoted (analysis Successful)
 - [x] **k6 load test against the SLO** (see "Load test" above). **Verified live 26 Dec 2026:** 50 → 3200 req/s all inside the SLO with 0 failures (p95 3.2 ms); at 6400 req/s podinfo served 6210 req/s under 250 ms and the load generator itself became the bottleneck. Three script bugs found on the way and fixed (empty Job manifest with default settings, invalid k6 VU config above 4000 req/s, Prometheus window spilling into the previous stage)
 - [x] **Chaos Mesh game days** (see "Chaos experiments" above). **Verified live 27 Dec 2026:** pod-kill PASS (replacement Ready in 13 s, 0 of 5,001 requests failed); network-delay PASS (client saw 88.48% under 250 ms, below the 99% SLO, while the server-side SLI showed 100%: a monitoring gap found by the game day)
-- [ ] **Synthetic probe closing the game-day gap** (see "Synthetic probe" above): first live run showed a Service-level probe misses one bad pod (1 slow probe in 18); now probes every pod, unit-tested (fires 35 s into the replayed fault); live check pending
+- [x] **Synthetic probe closing the game-day gap** (see "Synthetic probe" above). First live run showed a Service-level probe misses one bad pod (1 slow probe in 18). Now every pod is probed. **Verified live 27 Dec 2026:** the delayed pod measured 0% under 250 ms and `PodinfoSyntheticLatencyHigh` fired to Discord while the server-side SLI showed 100%
 - [ ] Velero backup/restore
 - [x] **OpenCost cost per namespace** (see "Cost per namespace" above). **Verified live 26 Dec 2026:** `cost-check.sh` 5/5; node prices within 1% of the Azure list price (D4ds_v4 ₹22.48/h, D2ds_v4 ₹11.21/h); cluster ₹33.69/h, of which ₹11.78/h allocated and **₹21.91/h (65%) idle**
 - [ ] AI incident agent: reads alerts, logs and metrics read-only, proposes fixes as GitOps pull requests for human approval
