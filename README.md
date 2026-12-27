@@ -7,7 +7,7 @@ Everything is code: the cluster comes up with one command, every change goes thr
 
 > **Status (Dec 2026):** foundation, GitOps, observability and SLO alerting are done and demonstrated in a real incident ([postmortem](docs/postmortems/2026-12-22-podinfo-error-budget-burn.md)).
 > **Also runs [Project 2](https://github.com/ved2278/llm-platform-k8s):** a self-hosted LLM and RAG platform deployed by the same Argo CD onto an optional llm node pool.
-> Next: secure CI/CD for workloads, chaos testing, and an AI incident agent ([roadmap](#roadmap)).
+> Done since: canary releases, OpenCost, k6 load tests, Chaos Mesh game days, synthetic probes and an AI incident agent. Next: secure CI/CD for workloads ([roadmap](#roadmap)).
 
 ---
 
@@ -256,6 +256,37 @@ measured **0%** under 250 ms, `PodinfoSyntheticLatencyHigh` fired and went to Di
 PASS. The Service-level probe reached 42% this time against 92% in the earlier run: how often it hits the
 bad pod is luck, which is why the alert is per pod.
 
+### AI incident agent (sre-agent)
+
+When a critical SLO alert fires, Alertmanager also sends it to `sre-agent` (`gitops/manifests/sre-agent`,
+Python standard library only, on the official python image). The agent:
+
+1. **gathers evidence, read-only:** Prometheus (5xx share and latency per pod, synthetic probes, restarts),
+   pods and warning events in `demo` (a Role with `get`/`list` on pods and events, nothing else), error log
+   lines from Loki, and GitOps commits from the last 90 minutes;
+2. **asks Project 2's self-hosted LLM** ([llm-platform-k8s](https://github.com/ved2278/llm-platform-k8s):
+   LiteLLM in front of llama.cpp with Qwen2.5-1.5B on CPU) for a four-part diagnosis: summary, likely cause,
+   evidence, next step. No data leaves the cluster for this;
+3. **posts the diagnosis to Discord**;
+4. **proposes a fix as a pull request** when a fixed playbook matches: a commit to podinfo's GitOps files in
+   the last 90 minutes is reverted on a new branch, and a human reviews and merges it.
+
+Guardrails: the LLM only writes text. A PR's content comes from Git history alone (the files as they were
+before the suspect commit), only files under `gitops/apps/podinfo.yaml` and `gitops/manifests/podinfo-rollout/`
+may change, nothing is reverted if a later commit touched the same file, and log lines are passed to the
+model marked as untrusted data. Without the llm pool the agent still posts the raw evidence; without a
+GitHub token it only diagnoses. Its NetworkPolicies allow only Alertmanager in, and out only DNS, Prometheus,
+Loki, LiteLLM and HTTPS to public addresses (GitHub, Discord, the AKS API). Kyverno's policies now cover
+its namespace too. 11 unit tests run it against fake Prometheus, Loki, Kubernetes, GitHub, LLM and Discord
+servers in CI (`tests/sre-agent/test_agent.py`).
+
+```bash
+# once: a fine-grained GitHub token for ved2278/aks-sre-platform only (Contents and Pull requests: read and write)
+read -rsp "GitHub token: " T; echo; printf '%s' "$T" > ~/.secrets/github-agent-token; unset T; chmod 600 ~/.secrets/github-agent-token
+~/projects/llm-platform-k8s/scripts/session-up.sh   # cluster + llm pool (~Rs 60/hour)
+./scripts/agent-check.sh                           # TEST alert: diagnosis to Discord, never a PR
+```
+
 ### Cost guard
 
 The cluster bills about ₹37/hour while it exists. A forgotten session on 26 Dec 2026 ran 7.5 hours idle
@@ -294,9 +325,10 @@ gitops/values/               Helm values (Prometheus stack, Loki, Alloy)
 gitops/manifests/            SLO rules, Grafana dashboard, synthetic traffic
 loadtest/                    k6 load-test script and Job (run by scripts/loadtest.sh)
 chaos/                       Chaos Mesh experiments (run by scripts/chaos.sh)
+tests/sre-agent/             unit tests for the AI incident agent (gitops/manifests/sre-agent)
 docs/runbooks/               Alert runbooks
 docs/postmortems/            Incident write-ups
-scripts/                     up / down / env / grafana / aks-token / alert-secret / uptime / alert-timeline / netpol-check / policy-report / policy-enforce-check / appproject-check / deadman-* / canary-* / cost-check / loadtest / chaos / grafana-azure-* / azure-audit
+scripts/                     up / down / env / grafana / aks-token / alert-secret / uptime / alert-timeline / netpol-check / policy-report / policy-enforce-check / appproject-check / deadman-* / canary-* / cost-check / loadtest / chaos / agent-* / grafana-azure-* / azure-audit
 .github/workflows/           validate: terraform fmt + validate, YAML, promtool
 ```
 
@@ -338,7 +370,7 @@ scripts/                     up / down / env / grafana / aks-token / alert-secre
 - [x] **Synthetic probe closing the game-day gap** (see "Synthetic probe" above). First live run showed a Service-level probe misses one bad pod (1 slow probe in 18). Now every pod is probed. **Verified live 27 Dec 2026:** the delayed pod measured 0% under 250 ms and `PodinfoSyntheticLatencyHigh` fired to Discord while the server-side SLI showed 100%
 - [ ] Velero backup/restore
 - [x] **OpenCost cost per namespace** (see "Cost per namespace" above). **Verified live 26 Dec 2026:** `cost-check.sh` 5/5; node prices within 1% of the Azure list price (D4ds_v4 ₹22.48/h, D2ds_v4 ₹11.21/h); cluster ₹33.69/h, of which ₹11.78/h allocated and **₹21.91/h (65%) idle**
-- [ ] AI incident agent: reads alerts, logs and metrics read-only, proposes fixes as GitOps pull requests for human approval
+- [ ] **AI incident agent** (see "AI incident agent" above): built with 11 unit tests (diagnosis, revert PR, guardrails); live run with the llm pool pending
 
 ---
 Built by **Ved Prakash** · [GitHub](https://github.com/ved2278) · [Portfolio](https://ved2278.github.io/ved-portfolio) · [LinkedIn](https://linkedin.com/in/ved2278)

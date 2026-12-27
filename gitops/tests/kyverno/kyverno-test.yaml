@@ -30,3 +30,9 @@ results:
   - { isValidatingPolicy: true, policy: require-requests,         resources: [k6-loadtest],                kind: Pod, result: pass }
   - { isValidatingPolicy: true, policy: disallow-latest-tag,      resources: [k6-loadtest],                kind: Pod, result: pass }
   - { isValidatingPolicy: true, policy: require-run-as-nonroot,   resources: [k6-loadtest],                kind: Pod, result: pass }
+  # the sre-agent pod (gitops/manifests/sre-agent/deployment.yaml) passes every policy
+  - { isValidatingPolicy: true, policy: disallow-privileged,      resources: [sre-agent],                  kind: Pod, result: pass }
+  - { isValidatingPolicy: true, policy: disallow-host-namespaces, resources: [sre-agent],                  kind: Pod, result: pass }
+  - { isValidatingPolicy: true, policy: require-requests,         resources: [sre-agent],                  kind: Pod, result: pass }
+  - { isValidatingPolicy: true, policy: disallow-latest-tag,      resources: [sre-agent],                  kind: Pod, result: pass }
+  - { isValidatingPolicy: true, policy: require-run-as-nonroot,   resources: [sre-agent],                  kind: Pod, result: pass }

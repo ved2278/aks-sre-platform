@@ -1,0 +1,19 @@
+# Read-only, and only in demo: pods and events for the evidence. No write verbs anywhere, no Secrets.
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: sre-agent }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: sre-agent-read, namespace: demo }
+rules:
+  - apiGroups: [""]
+    resources: [pods, events]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: sre-agent-read, namespace: demo }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: sre-agent-read }
+subjects:
+  - { kind: ServiceAccount, name: sre-agent, namespace: sre-agent }

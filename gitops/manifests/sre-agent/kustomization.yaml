@@ -1,0 +1,12 @@
+# sre-agent: AI incident assistant (app/agent.py). Argo CD Application: gitops/apps/sre-agent.yaml.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# No namespace: field on purpose: it would also move the Role in demo. Argo CD puts everything else
+# in sre-agent (the Application's destination namespace).
+resources:
+  - deployment.yaml
+  - rbac.yaml
+  - networkpolicies.yaml
+configMapGenerator:
+  - name: sre-agent-code   # a code change gets a new ConfigMap name, so the Deployment rolls automatically
+    files: [app/agent.py]

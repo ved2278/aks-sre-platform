@@ -5,3 +5,4 @@ namespaceSelector:
   - { name: demo,          labels: { kubernetes.io/metadata.name: demo } }
   - { name: observability, labels: { kubernetes.io/metadata.name: observability } }
   - { name: kube-system,   labels: { kubernetes.io/metadata.name: kube-system } }
+  - { name: sre-agent,     labels: { kubernetes.io/metadata.name: sre-agent } }

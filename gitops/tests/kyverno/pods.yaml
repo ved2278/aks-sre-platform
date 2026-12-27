@@ -102,3 +102,57 @@ spec:
     configMap: {name: k6-script}
   - name: tmp
     emptyDir: {sizeLimit: 64Mi}
+---
+# The sre-agent pod, as gitops/manifests/sre-agent/deployment.yaml creates it (keep in sync)
+apiVersion: v1
+kind: Pod
+metadata:
+  name: sre-agent
+  namespace: sre-agent
+  labels: {app: sre-agent}
+spec:
+  serviceAccountName: sre-agent
+  nodeSelector: {workload: apps}
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65534
+    runAsGroup: 65534
+    seccompProfile: {type: RuntimeDefault}
+  containers:
+  - name: agent
+    image: python:3.13.18-slim
+    command: [python3, /app/agent.py]
+    env:
+    - {name: PYTHONDONTWRITEBYTECODE, value: '1'}
+    - {name: PYTHONUNBUFFERED, value: '1'}
+    - {name: DRY_RUN, value: 'false'}
+    ports:
+    - {name: http, containerPort: 8080}
+    readinessProbe:
+      httpGet: {path: /healthz, port: http}
+      periodSeconds: 10
+    livenessProbe:
+      httpGet: {path: /healthz, port: http}
+      periodSeconds: 30
+    resources:
+      requests: {cpu: 10m, memory: 48Mi}
+      limits: {memory: 128Mi}
+    securityContext:
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities:
+        drop: [ALL]
+    volumeMounts:
+    - {name: code, mountPath: /app, readOnly: true}
+    - {name: llm-key, mountPath: /secrets/llm, readOnly: true}
+    - {name: discord, mountPath: /secrets/discord, readOnly: true}
+    - {name: github, mountPath: /secrets/github, readOnly: true}
+  volumes:
+  - name: code
+    configMap: {name: sre-agent-code}
+  - name: llm-key
+    secret: {secretName: sre-agent-llm, optional: true}
+  - name: discord
+    secret: {secretName: sre-agent-discord, optional: true}
+  - name: github
+    secret: {secretName: sre-agent-github, optional: true}
