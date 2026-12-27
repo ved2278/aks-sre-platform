@@ -1,0 +1,6 @@
+# Not ours: the signed-images policy must leave it alone (it is pinned by digest in Git instead).
+apiVersion: v1
+kind: Pod
+metadata: { name: third-party, namespace: llm }
+spec:
+  containers: [ { name: c, image: "ghcr.io/stefanprodan/podinfo:6.9.2" } ]

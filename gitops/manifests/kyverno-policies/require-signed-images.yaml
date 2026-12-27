@@ -1,0 +1,39 @@
+# Supply chain: our own images must be signed by our own CI, or the pod is refused.
+# Images under ghcr.io/ved2278/ (today: rag-api from Project 2) are built, scanned with Trivy and signed
+# keyless with cosign by GitHub Actions (llm-platform-k8s/.github/workflows/rag-api.yaml). Kyverno checks
+# that signature at admission: issuer GitHub's OIDC, identity that workflow on the main branch, and the
+# signature recorded in the public Rekor transparency log. Anything else under ghcr.io/ved2278/ is denied.
+# Third-party images are not matched here; they are pinned by digest in Git instead.
+apiVersion: policies.kyverno.io/v1
+kind: ImageValidatingPolicy
+metadata: { name: require-signed-images }
+spec:
+  validationActions: [Deny]
+  failurePolicy: Fail                 # if the signature cannot be checked, the pod is not admitted
+  webhookConfiguration: { timeoutSeconds: 30 }
+  evaluation: { background: { enabled: true } }
+  autogen: { podControllers: { controllers: [deployments, statefulsets, daemonsets, jobs, cronjobs] } }
+  matchConstraints:
+    resourceRules:
+      - { apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [pods] }
+    namespaceSelector:
+      matchExpressions: [ { key: kubernetes.io/metadata.name, operator: In, values: [demo, llm, observability, argocd, sre-agent] } ]
+  matchImageReferences:
+    - glob: "ghcr.io/ved2278/*"
+  validationConfigurations:
+    required: true          # an image that matches must have a valid signature
+    verifyDigest: true      # and must be referenced by digest
+    mutateDigest: false     # Git already pins digests; Kyverno must not rewrite them
+  attestors:
+    - name: ourCI
+      cosign:
+        keyless:
+          identities:
+            - issuer: https://token.actions.githubusercontent.com
+              subjectRegExp: '^https://github\.com/ved2278/llm-platform-k8s/\.github/workflows/rag-api\.yaml@refs/heads/main$'
+        ctlog:
+          url: https://rekor.sigstore.dev
+  validations:
+    - message: "Images from ghcr.io/ved2278/ must be signed by the llm-platform-k8s rag-api workflow on main (cosign keyless)."
+      expression: >-
+        images.containers.map(image, verifyImageSignatures(image, [attestors.ourCI])).all(e, e > 0)
