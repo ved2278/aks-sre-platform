@@ -1,81 +1,455 @@
 # aks-sre-platform
 
-[![validate](https://github.com/ved2278/aks-sre-platform/actions/workflows/validate.yaml/badge.svg)](https://github.com/ved2278/aks-sre-platform/actions/workflows/validate.yaml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![validate](https://github.com/ved2278/aks-sre-platform/actions/workflows/validate.yaml/badge.svg)](https://github.com/ved2278/aks-sre-platform/actions/workflows/validate.yaml) [![drift](https://github.com/ved2278/aks-sre-platform/actions/workflows/drift.yaml/badge.svg)](https://github.com/ved2278/aks-sre-platform/actions/workflows/drift.yaml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-A production-style SRE platform on **Azure Kubernetes Service**, built and operated end to end by one engineer on a ₹18,000 free-trial budget.
-Everything is code: the cluster comes up with one command, every change goes through Git, reliability is measured with **SLOs and error budgets**, and the whole thing is destroyed after each session so it costs **₹0 when idle**.
+**A production-style Site Reliability Engineering platform on Azure Kubernetes Service (AKS)**, built and operated end to end by one engineer on a ₹18,000 Azure free-trial budget.
 
-> **Status (Dec 2026):** foundation, GitOps, observability and SLO alerting are done and demonstrated in a real incident ([postmortem](docs/postmortems/2026-12-22-podinfo-error-budget-burn.md)).
-> **Also runs [Project 2](https://github.com/ved2278/llm-platform-k8s):** a self-hosted LLM and RAG platform deployed by the same Argo CD onto an optional llm node pool.
-> Done since, all verified live: canary releases, OpenCost, k6 load tests, Chaos Mesh game days, synthetic probes, an AI incident agent and signed-image enforcement with deploy PRs ([roadmap](#roadmap)).
+Everything is code. One command creates the cluster, Argo CD deploys everything else from Git, reliability is measured with **SLOs and error budgets**, releases go out as **canaries with automatic rollback**, faults are injected on purpose with **Chaos Mesh**, an **AI incident agent** diagnoses alerts and proposes the fix as a pull request, and the cluster is destroyed after each session so it costs **₹0 when idle**.
 
----
+> **Status (27 Dec 2026): complete.** Every roadmap item is built, tested in CI and verified on a live cluster; the measured results are in [Live demonstrations](#19-live-demonstrations-and-evidence).
+> **Companion project:** [llm-platform-k8s](https://github.com/ved2278/llm-platform-k8s), a self-hosted LLM and RAG platform deployed by this platform's Argo CD onto an optional llm node pool.
 
-## What it shows
+## Contents
 
-| Area | How |
+1. [Overview](#1-overview) · 2. [Business problem](#2-business-problem) · 3. [Objectives](#3-objectives) · 4. [Key features](#4-key-features) · 5. [Technology stack](#5-technology-stack)
+6. [Architecture](#6-architecture) · 7. [End-to-end workflow](#7-end-to-end-workflow) · 8. [Repository structure](#8-repository-structure)
+9. [Prerequisites](#9-prerequisites) · 10. [Setup](#10-step-by-step-setup) · 11. [Local development](#11-local-development) · 12. [Azure deployment](#12-azure-deployment) · 13. [Kubernetes deployment](#13-kubernetes-deployment)
+14. [CI/CD](#14-cicd) · 15. [SLOs](#15-slos) · 16. [Monitoring and observability](#16-monitoring-and-observability) · 17. [Reliability engineering](#17-reliability-engineering) · 18. [Security](#18-security)
+19. [Live demonstrations](#19-live-demonstrations-and-evidence) · 20. [Configuration](#20-configuration-and-environment-variables) · 21. [Troubleshooting](#21-troubleshooting) · 22. [Testing](#22-testing) · 23. [Cost](#23-cost) · 24. [Future improvements](#24-future-improvements) · 25. [Links](#25-links)
+
+## 1. Overview
+
+The platform runs a demo web service, [podinfo](https://github.com/stefanprodan/podinfo), the way a small production team would run a real one:
+
+- **Infrastructure:** Terraform creates a hardened AKS cluster in Central India in about 12 minutes and destroys it in about 6.5.
+- **Delivery:** Argo CD (app-of-apps) is the only thing that changes the cluster; every change, including breaking and fixing production, is a Git commit.
+- **Reliability:** two SLOs with multi-window burn-rate alerts, a dashboard, runbooks, a postmortem, canary releases judged by Prometheus, load tests, chaos experiments and synthetic probes.
+- **Operations:** alerts go to Discord, a dead-man's switch watches the monitoring itself, OpenCost shows cost per namespace, and a cost guard pages when a session is left running.
+- **AI operations:** on a critical alert, an in-cluster agent gathers evidence, asks a self-hosted LLM (Project 2) for a diagnosis and opens a revert pull request for a human to review.
+
+## 2. Business problem
+
+Small teams running services on Kubernetes typically hit the same problems:
+
+- They **cannot say how reliable the service is**, so alerts are noisy or missing and every incident is a surprise.
+- **Bad releases reach every user** before anyone notices.
+- **Cloud spend runs away**: clusters are left running, and nobody knows which team or service costs what.
+- **Security is applied by hand**: privileged containers, unsigned images and broad network access slip in.
+- **Incidents depend on one person's memory**: no runbooks, no timeline and no postmortem.
+
+This project shows one way to solve each of these with open-source tools on a budget of a few hundred rupees a month.
+
+## 3. Objectives
+
+| Objective | How it is met |
 |---|---|
-| **Infrastructure as Code** | Terraform with remote state in Azure Storage (Entra ID auth, versioning, soft delete, delete lock). Split into a free **persistent** layer and a destroy-every-session **ephemeral** layer. |
-| **Secure AKS** | Free tier, Azure CNI Overlay + **Cilium**, **Entra ID + Azure RBAC** sign-in, local accounts disabled, Workload Identity + OIDC, ephemeral OS disks, system pool isolated with `CriticalAddonsOnly`. **Default-deny NetworkPolicies** in the workload namespaces (`demo`, `llm`) and ingress lockdown for the platform namespaces (`observability`, `argocd`), enforced by Cilium. |
-| **GitOps** | **Argo CD** app-of-apps. Nothing is `kubectl apply`'d by hand; every change, including breaking and fixing production, is a commit. |
-| **Observability** | Prometheus, Alertmanager, Grafana, **Loki** and **Grafana Alloy** (logs), all deployed by Argo CD with pinned chart versions. Critical SLO alerts are sent to **Discord**. |
-| **SLOs** | Availability **99.5%** and latency **99% < 250 ms** for the demo service, with **multi-window, multi-burn-rate alerts** (Google SRE Workbook). Rules checked with `promtool`, and unit tests prove each page fires on a 10% error rate (or 50% slow requests) and stays quiet when healthy. |
-| **Incident practice** | Fault injection through Git, alert → runbook → `git revert`, and a blameless postmortem. |
-| **Cost control** | ~₹37/hour while running, ₹0 when off. Monthly Azure budget with alerts at 50/80/100% and forecast. |
+| Reproducible infrastructure | Terraform with remote state; the cluster is created and destroyed by script every session |
+| Git as the only way to change production | Argo CD app-of-apps; no `kubectl apply` by hand |
+| Measured reliability | SLOs with error budgets and burn-rate alerts, unit-tested with promtool |
+| Safe releases | Argo Rollouts canary that rolls back by itself on a bad 5xx ratio |
+| Proven resilience | k6 load tests and Chaos Mesh game days judged against the SLOs |
+| Secure by default | Entra ID sign-in, Workload Identity, default-deny NetworkPolicies, Kyverno admission policies, signed images |
+| Cost control | ₹0 when idle, budget alerts, cost per namespace, a cost-guard alert |
+| Faster incident response | Runbooks, alert timeline, postmortems and an AI incident agent |
 
-## Architecture
+## 4. Key features
+
+- **One-command lifecycle:** `scripts/up.sh` creates AKS, installs Argo CD and waits for the apps; `scripts/down.sh` drains, destroys and checks the Terraform state is empty.
+- **Two-layer Terraform:** a free *persistent* layer (network, identities) and an *ephemeral* layer (the cluster) that exists only while working.
+- **16 Argo CD Applications** in sync waves, with pinned Helm chart versions and a least-privilege AppProject for workloads.
+- **SLOs:** availability 99.5% and latency 99% under 250 ms, with fast, medium and slow burn-rate alerts.
+- **Canary releases:** 25% → 50% → 75% → 100%, with Prometheus analysis of the canary pods only and automatic rollback.
+- **Load testing (k6)**, **chaos engineering (Chaos Mesh)** and **synthetic probes (blackbox_exporter)**, each with a scripted PASS/FAIL verdict.
+- **AI incident agent:** evidence from Prometheus, Kubernetes, Loki and Git, diagnosis by a self-hosted LLM, revert pull request with strict guardrails.
+- **Supply chain:** Trivy scan, cosign keyless signing, Kyverno signature verification and deploys as pull requests.
+- **Cost:** OpenCost per namespace in INR, Azure budget alerts, and a `ClusterUpTooLong` alert every hour after 2 hours.
+
+## 5. Technology stack
+
+| Layer | Tools (versions as pinned in this repo) |
+|---|---|
+| Cloud | Microsoft Azure: AKS (Free tier), VNet, managed identities, Storage (Terraform state), Azure Monitor |
+| Infrastructure as Code | Terraform ≥ 1.9 with the azurerm provider 4.x |
+| Kubernetes networking | Azure CNI Overlay with Cilium (network policy enforcement) |
+| GitOps | Argo CD (chart 10.20.12), app-of-apps |
+| Progressive delivery | Argo Rollouts (chart 2.44.2, v1.11.0) |
+| Metrics and alerts | kube-prometheus-stack (chart 96.9.2): Prometheus, Alertmanager, Grafana |
+| Logs | Grafana Loki (chart 7.7.0) and Grafana Alloy (chart 1.17.0) |
+| Policy | Kyverno (chart 3.9.2, v1.19.2) with CEL `ValidatingPolicy` and `ImageValidatingPolicy` |
+| Cost | OpenCost (chart 2.5.37, v1.122.0) |
+| Resilience | k6 2.4.0, Chaos Mesh 2.8.10, blackbox_exporter (chart 13.0.0) |
+| AI operations | Python 3.13 (standard library only), LiteLLM + llama.cpp with Qwen2.5-1.5B from [Project 2](https://github.com/ved2278/llm-platform-k8s) |
+| Supply chain | GitHub Actions, GHCR, Trivy, cosign (keyless, Sigstore Rekor) |
+| Notifications | Discord webhook, healthchecks.io (dead-man's switch) |
+| Testing | promtool, Kyverno CLI, Python unittest and doctest, ShellCheck, actionlint-clean workflows |
+
+## 6. Architecture
 
 ```mermaid
 flowchart LR
-  dev["Engineer<br/>(Cloud Shell)"] -- "git push" --> gh["GitHub<br/>ved2278/aks-sre-platform"]
+  dev["Engineer<br/>(Azure Cloud Shell)"] -- "git push / pull request" --> gh["GitHub<br/>aks-sre-platform"]
   dev -- "scripts/up.sh · down.sh" --> tf["Terraform"]
-  tf -- "state (Entra ID auth)" --> st[("Azure Storage<br/>tfstate")]
-  tf --> pers["Persistent layer (₹0)<br/>VNet · subnet · identities"]
-  tf --> aks["AKS 'aks-sre' (ephemeral)<br/>system: 1× D2ds_v4<br/>apps: 1× D4ds_v4"]
-  pers --- aks
-  gh -- "pull" --> argo
-  gha["GitHub Actions<br/>validate · daily drift"] -- "OIDC, read-only<br/>(no secret)" --> st
-  gha -. "terraform plan" .-> pers
+  tf -- "state over Entra ID" --> st[("Azure Storage<br/>Terraform state")]
+  tf --> pers["Persistent layer (free)<br/>VNet · subnet · identities"]
+  tf --> aks["AKS 'aks-sre' (per session)"]
+  gha["GitHub Actions<br/>validate · daily drift plan"] -- "OIDC, read-only" --> st
 
-  subgraph aks_in["Inside AKS"]
-    kyv["Kyverno<br/>5 policies, Enforce"]
-    argo["Argo CD<br/>app-of-apps"] --> obs["observability<br/>Prometheus · Alertmanager<br/>Grafana · Loki · Alloy"]
-    argo --> demo["demo<br/>podinfo ×2 · loadgen"]
-    argo --> slo["SLO rules +<br/>dashboard"]
-    argo --> kyv
-    demo -- "metrics" --> obs
-    demo -- "logs" --> obs
+  subgraph cluster["AKS cluster"]
+    direction TB
+    argo["Argo CD<br/>app-of-apps"]
+    kyv["Kyverno<br/>admission policies"]
+    subgraph obsns["observability"]
+      prom["Prometheus · Alertmanager<br/>Grafana · Loki · Alloy<br/>OpenCost · blackbox"]
+    end
+    subgraph demons["demo"]
+      pod["podinfo Rollout ×4<br/>loadgen"]
+    end
+    agent["sre-agent"]
+    llm["llm (Project 2)<br/>LiteLLM · llama.cpp · RAG"]
+    chaos["Chaos Mesh"]
   end
-  obs -- "Workload Identity<br/>(no secret)" --> azm["Azure Monitor"]
-  obs -- "critical SLO alerts" --> disc["Discord"]
+
+  gh -- "pull" --> argo
+  argo --> obsns & demons & agent & llm & kyv
+  pod -- "metrics, logs" --> prom
+  chaos -. "faults" .-> pod
+  prom -- "critical alerts" --> disc["Discord"]
+  prom -- "critical SLO alerts" --> agent
+  agent -- "diagnosis" --> llm
+  agent -- "revert PR" --> gh
+  agent -- "summary" --> disc
+  prom -- "Watchdog" --> hc["healthchecks.io"]
+  prom -- "Workload Identity" --> azm["Azure Monitor"]
 ```
 
-## SLOs
+### Architecture explanation
+
+| Part | What it does |
+|---|---|
+| **Persistent layer** (`infra/terraform/persistent`) | Resource group, VNet and AKS subnet, the control-plane identity, and a GitHub identity with read-only access for the drift check. Free; kept between sessions. |
+| **Ephemeral layer** (`infra/terraform/ephemeral`) | The AKS cluster with node pools **system: 1 × Standard_D2ds_v4** (tainted `CriticalAddonsOnly`), **apps: 1 × Standard_D4ds_v4**, and an optional **llm: 1 × Standard_D4ds_v4** (`TF_VAR_enable_llm_pool=true`). Also the Grafana Workload Identity. Created and destroyed every session. |
+| **Cluster security** | Entra ID sign-in with Azure RBAC, local accounts disabled, OIDC issuer and Workload Identity, ephemeral OS disks, Cilium network policy. |
+| **Argo CD** | Installed once by `up.sh` with Helm, then manages itself and everything else from `gitops/apps/`. Sync waves order the install: CRDs and operators first, then rules and workloads. |
+| **observability** | Prometheus scrapes everything; Alertmanager routes critical alerts to Discord and to the AI agent; Grafana shows the SLO and cost dashboards; Grafana Alloy collects pod logs and stores them in Loki. |
+| **demo** | podinfo, released by Argo Rollouts, and `loadgen`, which sends steady synthetic traffic and can inject errors or slowness for game days. |
+| **sre-agent** | The AI incident agent: receives Alertmanager webhooks, reads evidence, calls Project 2's LLM, posts to Discord and opens revert PRs. |
+| **llm** | Project 2's LLM and RAG stack, on its own tainted node pool. Without that pool its pods stay Pending at no cost. |
+
+## 7. End-to-end workflow
+
+The path of a bad release, as demonstrated live on 27 Dec 2026:
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant Dev as Engineer
+  participant Git as GitHub
+  participant Argo as Argo CD + Rollouts
+  participant Prom as Prometheus / Alertmanager
+  participant Agent as sre-agent
+  participant LLM as LiteLLM (Project 2)
+  participant Disc as Discord
+  Dev->>Git: push a change to podinfo
+  Git->>Argo: Argo CD syncs the commit
+  Argo->>Argo: canary 25% → 50% → 75% → 100%, analysis checks the canary's 5xx ratio
+  Prom->>Prom: per-pod synthetic probe sees the slow canary pod
+  Prom->>Disc: PodinfoSyntheticLatencyHigh (critical)
+  Prom->>Agent: same alert via webhook
+  Agent->>Prom: metrics, probes, restarts
+  Agent->>Git: commits to podinfo files in the last 90 min
+  Agent->>LLM: evidence → summary, cause, evidence, next step
+  Agent->>Disc: diagnosis
+  Agent->>Git: pull request reverting the suspect commit
+  Dev->>Git: review and merge
+  Git->>Argo: sync, Rollout back to Healthy, alert resolves
+```
+
+A release that raises the 5xx ratio never needs the agent: the canary analysis aborts it automatically (measured: about 2 minutes, 1 of 4 pods exposed).
+
+## 8. Repository structure
+
+```
+.github/workflows/      validate.yaml (every push and PR) · drift.yaml (daily read-only terraform plan)
+.github/scripts/        CI helpers: YAML check, rule extraction, CRD schema checks
+infra/terraform/
+  persistent/           VNet, subnet, identities, GitHub OIDC identity (kept, free)
+  ephemeral/            AKS cluster, node pools, Grafana Workload Identity (per session)
+gitops/
+  root-app.yaml         Argo CD app-of-apps entry point
+  bootstrap/            Argo CD chart version and values (installed by up.sh)
+  apps/                 one Argo CD Application per component (16)
+  values/               Helm values for each chart
+  manifests/            SLO rules and dashboards, Kyverno policies, NetworkPolicies, Rollout, sre-agent, traffic
+  tests/                promtool and Kyverno CLI test cases
+loadtest/               k6 script and Job (scripts/loadtest.sh)
+chaos/                  Chaos Mesh experiments (scripts/chaos.sh)
+tests/sre-agent/        unit tests for the AI incident agent
+docs/runbooks/          one runbook per alert group
+docs/postmortems/       incident write-ups
+scripts/                lifecycle, checks and game days (see section 10)
+```
+
+## 9. Prerequisites
+
+| Need | Notes |
+|---|---|
+| Azure subscription | The free trial is enough. The trial has a 10 vCPU quota and **no Dv5 or ARM quota**, hence Dv4 sizes. |
+| [Azure Cloud Shell](https://shell.azure.com) (Bash) | Has `az`, Terraform, kubectl, Helm, kubelogin, jq and git. Any Linux shell with these tools works too. |
+| Permissions | Owner or Contributor + User Access Administrator on the subscription (Terraform creates role assignments). |
+| GitHub account | To fork the repository. Argo CD pulls from GitHub over HTTPS, so the fork must be public or Argo CD needs credentials. |
+| Discord webhook | For alert notifications (Server settings → Integrations → Webhooks). |
+| Optional | A free [healthchecks.io](https://healthchecks.io) check (dead-man's switch); a fine-grained GitHub token for the AI agent's pull requests. |
+
+## 10. Step-by-step setup
+
+All commands run in Cloud Shell from the repository root. Secrets are typed at hidden prompts and stored in `~/.secrets` (mode 600), never in Git.
+
+**Step 1: fork and clone.** If you fork, replace `ved2278` with your GitHub owner everywhere it appears (`grep -rl ved2278 --exclude=README.md .`: the Argo CD Applications, the Terraform GitHub OIDC variables and state backend, the sre-agent repository setting, the signed-images policy and its tests). Then set your own numeric owner and repository IDs in `infra/terraform/persistent/variables.tf`.
+
+```bash
+mkdir -p ~/projects && cd ~/projects
+git clone https://github.com/ved2278/aks-sre-platform.git && cd aks-sre-platform
+```
+
+**Step 2: create the Terraform state storage (once).** The backend in `infra/terraform/*/versions.tf` expects resource group `rg-portfolio-tfstate`, storage account `stved2278tf8842` and container `tfstate`. Storage account names are global, so choose your own name and update both `versions.tf` files.
+
+```bash
+az login --use-device-code        # if Cloud Shell's session has expired
+SA=<your-unique-storage-account-name>
+az group create -n rg-portfolio-tfstate -l centralindia
+az storage account create -g rg-portfolio-tfstate -n "$SA" --sku Standard_LRS --min-tls-version TLS1_2 --allow-blob-public-access false
+az storage account blob-service-properties update -g rg-portfolio-tfstate -n "$SA" --enable-versioning true --enable-delete-retention true --delete-retention-days 7
+az role assignment create --assignee "$(az ad signed-in-user show --query id -o tsv)" --role "Storage Blob Data Contributor" \
+  --scope "$(az storage account show -g rg-portfolio-tfstate -n "$SA" --query id -o tsv)"
+az storage container create --account-name "$SA" -n tfstate --auth-mode login
+az lock create -g rg-portfolio-tfstate -n no-delete --lock-type CanNotDelete
+```
+
+**Step 3: create the persistent layer (once, free).**
+
+```bash
+source scripts/env.sh   # checks the az login and sets ARM_SUBSCRIPTION_ID
+terraform -chdir=infra/terraform/persistent init
+terraform -chdir=infra/terraform/persistent apply
+```
+
+**Step 4 (optional): the daily drift check.** `./scripts/github-oidc-setup.sh` writes the identity IDs as GitHub repository variables so `drift.yaml` can sign in with OIDC (no secret).
+
+**Step 5: start a session.**
+
+```bash
+./scripts/up.sh                 # AKS + Argo CD + all apps (~12 min); asks once for the Discord webhook
+./scripts/grafana.sh <your-ip>  # temporary Grafana address reachable only from your IP; `off` removes it
+./scripts/uptime.sh             # how long the cluster has been billing
+```
+
+**Step 6: end the session.** Always.
+
+```bash
+./scripts/down.sh               # drain, destroy, check the state is empty (~6.5 min)
+./scripts/uptime.sh             # expect: No cluster found: nothing is billing.
+```
+
+**Check scripts** (each prints PASS/FAIL lines and exits non-zero on failure):
+
+| Script | Checks |
+|---|---|
+| `netpol-check.sh` | Allowed network paths work; intruder paths are blocked |
+| `policy-report.sh` / `policy-enforce-check.sh` | Which workloads break which Kyverno policy / bad pods are refused in every managed namespace |
+| `appproject-check.sh` | Workload apps are confined to their namespaces; a probe aimed at kube-system is rejected |
+| `canary-check.sh` / `canary-watch.sh` | Argo Rollouts is ready / follow a release to promotion or rollback |
+| `cost-check.sh` | OpenCost node prices match the Azure list price; namespaces add up |
+| `deadman-check.sh` | Watchdog reaches healthchecks.io |
+| `grafana-azure-check.sh` | Grafana reads Azure Monitor through Workload Identity, with no secret |
+| `signed-images-check.sh` | Signed image admitted; unsigned and by-tag images denied |
+| `agent-check.sh` | The AI agent answers a TEST alert in Discord (never opens a PR) |
+| `azure-audit.sh` | Read-only review of the Azure resources, IDs masked |
+| `alert-timeline.sh 6h` | When each alert fired and resolved (for postmortems) |
+
+## 11. Local development
+
+Everything CI checks can run on a laptop or in Cloud Shell, without a cluster:
+
+```bash
+python3 -m unittest discover -s tests/sre-agent -v     # AI agent against fake Prometheus, Loki, Kubernetes, GitHub, LLM, Discord
+python3 -m doctest scripts/alert_timeline.py
+python3 .github/scripts/check_yaml.py                  # every YAML file parses
+kyverno test gitops/tests/kyverno                      # Kyverno CLI v1.19.2
+python3 .github/scripts/extract_rules.py gitops/manifests /tmp/rules
+promtool check rules /tmp/rules/*.yaml                 # Prometheus 3.0.1
+cp gitops/tests/prometheus/*-test.yaml /tmp/rules/ && (cd /tmp/rules && promtool test rules *-test.yaml)
+shellcheck -S warning scripts/*.sh
+terraform -chdir=infra/terraform/ephemeral fmt -check && terraform -chdir=infra/terraform/ephemeral init -backend=false && terraform -chdir=infra/terraform/ephemeral validate
+```
+
+The sre-agent is plain Python 3 with no dependencies, so `tests/sre-agent/test_agent.py` is also the easiest place to try changes to its logic.
+
+## 12. Azure deployment
+
+| Resource | Layer | Lifetime | Notes |
+|---|---|---|---|
+| `rg-portfolio-tfstate`, state storage account | bootstrap (step 2) | permanent | Entra ID auth, versioning, soft delete, delete lock |
+| Resource group, VNet, AKS subnet, control-plane identity | persistent | permanent | free |
+| GitHub OIDC identity | persistent | permanent | Reader on the two resource groups, Storage Blob Data Reader on the state container |
+| AKS cluster `aks-sre` and node pools | ephemeral | per session | Free tier control plane |
+| Grafana identity + federated credential + Monitoring Reader | ephemeral | per session | Workload Identity for Azure Monitor |
+| Load balancer and outbound public IP | created by AKS | per session | removed with the cluster |
+
+Region: Central India. Not used on purpose (cost): ACR, Log Analytics, persistent disks for metrics or logs, paid AKS tiers or add-ons.
+
+## 13. Kubernetes deployment
+
+`up.sh` installs Argo CD with Helm and applies `gitops/root-app.yaml`; from then on Argo CD reconciles `gitops/apps/`:
+
+| Wave | Applications |
+|---|---|
+| -1 | `project-workloads` (AppProject for workloads) |
+| 0 | `kube-prometheus-stack` |
+| 1 | `kyverno`, `loki`, `argo-rollouts`, `chaos-mesh`, `slo`, `platform-netpol` |
+| 2 | `kyverno-policies`, `alloy`, `opencost`, `blackbox-exporter`, `traffic`, `podinfo-rollout`, `sre-agent` |
+| 3 | `llm-platform` (Project 2, through the `workloads` AppProject) |
+
+`podinfo` itself has no wave annotation; it waits for the Prometheus CRDs. To change anything in the cluster, change the file in Git and push; Argo CD applies it within about 3 minutes (`kubectl -n argocd get applications` shows the sync status).
+
+## 14. CI/CD
+
+| Workflow | Runs on | What it does |
+|---|---|---|
+| `validate.yaml` | every push and pull request | `terraform fmt` and `validate` for both layers; agent unit tests and script doctests; YAML parse; 32 Kyverno CLI tests; signed-images policy offline cases; Kyverno and Chaos Mesh CRD schema checks; `promtool check rules` and 5 promtool unit-test files; ShellCheck |
+| `drift.yaml` | daily and on demand | Signs in to Azure with GitHub OIDC (no secret), reads the state over Entra ID and runs a read-only `terraform plan` of the persistent layer; fails if Azure has drifted from the code |
+| Project 2 `rag-api.yaml` | rag-api changes | Test → build → Trivy → push to GHCR → cosign keyless signing → a pull request in Project 2 pinning the new digest, which this platform's Argo CD deploys after the merge |
+
+Delivery is GitOps: CI never holds cluster credentials. A merge to `main` is the deployment, and Argo CD pulls it. All GitHub Actions are pinned to commit SHAs.
+
+## 15. SLOs
 
 | SLO | Objective | Error budget (30 days) | Indicator |
 |---|---|---|---|
 | Availability | 99.5% of requests are non-5xx | 0.5% of requests | `http_requests_total` by status |
 | Latency | 99% of requests finish in < 250 ms | 1% of requests | `http_request_duration_seconds` histogram |
 
-| Alert | Fires when | Severity (label) → where it goes |
+| Alert | Fires when | Severity → destination |
 |---|---|---|
-| `PodinfoAvailabilityBudgetFastBurn` | 1h **and** 5m error ratio > 14.4× budget (2% of the monthly budget in 1 hour) | `critical` → Discord |
-| `PodinfoAvailabilityBudgetMediumBurn` | 6h **and** 30m > 6× budget | `critical` → Discord |
-| `PodinfoAvailabilityBudgetSlowBurn` | 1d **and** 2h > 3× budget | `warning` → not routed (dashboard only) |
-| `PodinfoLatencyBudgetFastBurn` | 1h **and** 5m slow ratio > 14.4× budget | `critical` → Discord |
+| `PodinfoAvailabilityBudgetFastBurn` | 1h **and** 5m error ratio > 14.4× budget (2% of the monthly budget in 1 hour) | `critical` → Discord + AI agent |
+| `PodinfoAvailabilityBudgetMediumBurn` | 6h **and** 30m > 6× budget | `critical` → Discord + AI agent |
+| `PodinfoAvailabilityBudgetSlowBurn` | 1d **and** 2h > 3× budget | `warning` → dashboard only |
+| `PodinfoLatencyBudgetFastBurn` | 1h **and** 5m slow ratio > 14.4× budget | `critical` → Discord + AI agent |
+| `PodinfoSyntheticLatencyHigh` | under 90% of one pod's synthetic probes good (< 250 ms) for 30 s | `critical` → Discord + AI agent |
+| `PodinfoSyntheticProbeMissing` | no probe data for 5 min | `warning` |
+| `ClusterUpTooLong` | the cluster is older than 2 hours | `critical` → Discord, every hour |
 
-Rules: [`gitops/manifests/slo/podinfo-slo-rules.yaml`](gitops/manifests/slo/podinfo-slo-rules.yaml) · Runbook: [`docs/runbooks/podinfo-availability.md`](docs/runbooks/podinfo-availability.md)
+Rules: [`gitops/manifests/slo/`](gitops/manifests/slo/) · Runbooks: [SLO burn](docs/runbooks/podinfo-availability.md), [synthetic probes](docs/runbooks/podinfo-synthetic-latency.md), [cost guard](docs/runbooks/cluster-up-too-long.md). Every alert has promtool unit tests that prove it fires on the failure (for example 10% errors or 50% slow requests) and stays quiet when healthy.
 
-## Incident demo (22 Dec 2026)
+## 16. Monitoring and observability
 
-10% errors were injected **through a Git commit**; the fast-burn alert fired; the fault was removed with **`git revert`**.
+| Signal | Tool | Where |
+|---|---|---|
+| Metrics | Prometheus (kube-prometheus-stack) | ServiceMonitors, Probes and a pod-discovery ScrapeConfig |
+| Logs | Grafana Alloy collects pod logs from every namespace and stores them in Loki | Grafana → Explore → Loki |
+| Dashboards | Grafana | **podinfo · SLOs & error budget**, **Cost per namespace (OpenCost, INR)**, plus the chart defaults |
+| Client-side latency | blackbox_exporter | through the Service and to each ready pod, every 5 s |
+| Alerts | Alertmanager | critical alerts with an `slo` label → Discord and sre-agent |
+| Monitoring of the monitoring | `Watchdog` alert → healthchecks.io | an email if Prometheus or Alertmanager dies |
+| Azure metrics | Grafana → Azure Monitor with Workload Identity | no stored secret |
+| Cost | OpenCost on the platform's own Prometheus | custom pricing from the Azure Retail Prices API |
 
-Dashboard screenshots from the incident were not kept; the measured values below come from Prometheus during the run.
+## 17. Reliability engineering
 
-Measured during the incident: availability (1h) **91.378%** against a 99.5% objective, burn rate **17.24×** against a 14.4× page threshold, latency SLO unaffected (100% < 250 ms).
-Full write-up: [postmortem](docs/postmortems/2026-12-22-podinfo-error-budget-burn.md).
+| Practice | Implementation | Run it |
+|---|---|---|
+| Canary releases | `gitops/manifests/podinfo-rollout/`: 4 replicas, 25/50/75/100%, analysis of the canary pods' 5xx ratio, abort above 1% twice in a row | `./scripts/canary-check.sh`, then `./scripts/canary-watch.sh` after a push |
+| Load test | `loadtest/`: k6 at a constant arrival rate, one stage per target rate, each judged against the SLOs | `./scripts/loadtest.sh` (default 50 → 800 req/s, ~11 min) |
+| Chaos experiments | `chaos/`: `pod-kill` and `network-delay` (+300 ms for 90 s), only in namespaces annotated `chaos-mesh.org/inject=enabled` (only `demo`) | `./scripts/chaos.sh pod-kill` · `./scripts/chaos.sh network-delay` (~6 min each) |
+| Fault injection through Git | `loadgen` `ERROR_PERCENT` / `SLOW_PERCENT`, auto-stop after `FAULT_MINUTES` | edit `gitops/manifests/traffic/loadgen.yaml`, push |
+| AI incident agent | `gitops/manifests/sre-agent/` | `./scripts/agent-check.sh` |
+| Incident practice | runbooks, `alert-timeline.sh`, blameless postmortems | [postmortem of 22 Dec 2026](docs/postmortems/2026-12-22-podinfo-error-budget-burn.md) |
 
-## Cost
+**AI agent guardrails.** The LLM only writes text. A pull request's content comes from Git history alone (the files as they were before the suspect commit); only `gitops/apps/podinfo.yaml` and `gitops/manifests/podinfo-rollout/` may change; nothing is reverted if a later commit touched the same file; one diagnosis per alert; log lines are passed to the model marked as untrusted data. The agent's Role can only `get`/`list` pods and events in `demo`. Without the llm pool it posts the raw evidence; without a GitHub token it only diagnoses.
+
+## 18. Security
+
+| Area | Control |
+|---|---|
+| Identity | Entra ID sign-in with Azure RBAC; local accounts disabled; Workload Identity (Grafana → Azure Monitor); GitHub → Azure with OIDC, read-only, `main` branch only, subject pinned to GitHub's numeric owner and repo IDs |
+| Secrets | None in Git. Webhook URLs and tokens are typed at hidden prompts into `~/.secrets` (mode 600) and become Kubernetes Secrets at session start. Repository history scanned with gitleaks: no leaks |
+| Network | Default-deny NetworkPolicies in `demo`, `llm` and `sre-agent`; ingress lockdown for `observability` and `argocd`; Grafana exposed only temporarily and only to one /32 |
+| Admission | Kyverno denies privileged containers, host namespaces, missing CPU/memory requests, `:latest` or untagged images, and root users in `demo`, `llm`, `observability`, `argocd` and `sre-agent`; one documented exception (node-exporter host namespaces) |
+| Supply chain | Images under `ghcr.io/ved2278/` must be referenced by digest and carry a cosign keyless signature from Project 2's `rag-api` workflow on `main`, recorded in Rekor, or the pod is refused |
+| GitOps | A least-privilege AppProject: workload apps may only use their own sources and namespaces and create no cluster-scoped objects except their Namespace |
+| State | Terraform state over Entra ID, versioning, soft delete and a delete lock |
+| CI | Actions pinned to commit SHAs; least-privilege `permissions`; CI has no cluster credentials |
+
+Deliberately not done (cost or scope): egress NetworkPolicies for the platform namespaces (plain NetworkPolicy can only allow IP ranges; FQDN egress on AKS is a paid add-on), a private API server, and Azure Policy.
+
+## 19. Live demonstrations and evidence
+
+The cluster exists only during working sessions, so there is no permanent live demo. Every result below was measured on the real cluster and can be checked in Git history, pull requests and the CI runs.
+
+| Date | Demonstration | Result |
+|---|---|---|
+| 22 Dec 2026 | 10% errors injected through Git | Fast-burn alert fired; availability (1h) 91.378% against 99.5%; burn rate **17.24×** against the 14.4× threshold; fixed with `git revert` ([postmortem](docs/postmortems/2026-12-22-podinfo-error-budget-burn.md)) |
+| 24 Dec 2026 | NetworkPolicies and Kyverno | `netpol-check.sh` 11/11; 0 workloads failing any policy outside kube-system |
+| 25 Dec 2026 | Workload Identity, drift check, safe teardown | Azure Monitor query through Grafana with no secret; drift run "No drift"; teardown 25 min → 6.5 min |
+| 26 Dec 2026 | Canary releases | Bad release (9.5% and 14.4% 5xx on the canary) rolled back automatically in about 2 minutes, 1 of 4 pods exposed; good release promoted in 7 minutes |
+| 26 Dec 2026 | OpenCost | Node prices within 1% of the list price; ₹33.69/h for nodes, **65% idle** (one node per pool) |
+| 26 Dec 2026 | k6 load test | 50 → **3,200 req/s** inside the SLO with 0 failures (p95 3.2 ms); at 6,400 req/s the single k6 pod became the bottleneck while podinfo served 6,210 req/s under 250 ms; 856,168 requests, none failed |
+| 27 Dec 2026 | Chaos Mesh | `pod-kill`: replacement Ready in 13 s, 0 of 5,001 requests failed. `network-delay`: clients saw 88.48% under 250 ms while the server-side SLI showed 100%, a monitoring blind spot |
+| 27 Dec 2026 | Synthetic probe (fixes that blind spot) | The delayed pod measured 0% under 250 ms; `PodinfoSyntheticLatencyHigh` fired to Discord. A Service-level probe alone had missed it (1 slow probe in 18) |
+| 27 Dec 2026 | AI incident agent | Slow canary release: alert 12:45:10, revert [PR #26](https://github.com/ved2278/aks-sre-platform/pull/26) opened at 12:46:13, about 2 minutes after the bad pod appeared; merged by a human, service recovered |
+| 27 Dec 2026 | Signed images | CI built, scanned, signed and opened [deploy PR #5](https://github.com/ved2278/llm-platform-k8s/pull/5) in Project 2; `signed-images-check.sh` 6/6, unsigned image refused |
+
+**What the game days taught.** The network-delay experiment showed that podinfo's own latency metric cannot see network problems, because podinfo times only its own handler. A probe through the Service then missed the one bad pod, because it reached that pod too rarely. Probing each pod directly closed the gap. The first chaos verdicts used p95 instead of the SLO's own 99%-under-250 ms test, and read pod recovery from a cached count; both were fixed before the passing runs.
+
+Dashboard screenshots are not in the repository: the measured values above come from Prometheus, k6 and the check scripts during the runs.
+
+## 20. Configuration and environment variables
+
+| Setting | Where | Default | Purpose |
+|---|---|---|---|
+| `TF_VAR_enable_llm_pool` | environment, before `up.sh` | `false` | Adds the llm node pool for Project 2 (cluster ≈ ₹60/h) |
+| `system_vm_size` / `user_vm_size` / `llm_vm_size` | `infra/terraform/ephemeral/variables.tf` | D2ds_v4 / D4ds_v4 / D4ds_v4 | Node sizes; system 2 + apps 4 + llm 4 vCPU fits the 10 vCPU trial quota |
+| `location`, `prefix` | `infra/terraform/persistent/variables.tf` | `centralindia`, `aks-sre` | Region and names |
+| `github_owner`, `github_repo_name`, `github_owner_id`, `github_repo_id` | `infra/terraform/persistent/variables.tf` | this repository | Subject of the GitHub OIDC trust (public numeric IDs) |
+| `STAGES`, `STAGE_SECONDS` | environment for `loadtest.sh` | `50,100,200,400,800`, `120` | k6 target rates and stage length |
+| `ERROR_PERCENT`, `SLOW_PERCENT`, `FAULT_MINUTES` | `gitops/manifests/traffic/loadgen.yaml` | `0`, `0`, `30` | Game-day fault injection and its automatic stop |
+| `GITHUB_REPO`, `LLM_URL`, `LLM_MODEL`, `PROM_URL`, `LOKI_URL`, `DRY_RUN` | sre-agent Deployment | in-cluster addresses | AI agent endpoints |
+| `~/.secrets/discord-webhook-url` | Cloud Shell | asked by `up.sh` | Alertmanager → Discord |
+| `~/.secrets/healthchecks-ping-url`, `~/.secrets/healthchecks-api-key` | Cloud Shell | optional | Dead-man's switch |
+| `~/.secrets/github-agent-token` | Cloud Shell | optional | Fine-grained token, this repository only, Contents and Pull requests: Read and write |
+
+Store a secret without echoing it:
+
+```bash
+mkdir -p ~/.secrets && chmod 700 ~/.secrets
+read -rsp "Value: " V; echo; printf '%s' "$V" > ~/.secrets/<name>; unset V; chmod 600 ~/.secrets/<name>
+```
+
+## 21. Troubleshooting
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| Loki in CrashLoopBackOff | With persistence disabled the chart mounted no writable data path | An `emptyDir` at `/var/loki` (in `gitops/values/loki.yaml`) |
+| `az` or kubectl token errors in Cloud Shell | The Cloud Shell sign-in for the AKS audience timed out | `scripts/aks-token.sh` retries before kubectl (called by `up.sh`); `down.sh` refreshes the storage token before destroying. If `az` itself expired: `az login --use-device-code` |
+| `terraform apply` fails with a quota error | Trial subscription: 0 vCPU for Dv5/Dsv5 and ARM families, 10 vCPU in total | Keep the Dv4 defaults; the llm pool uses the last 4 vCPU |
+| Teardown takes 20+ minutes | AKS drains the apps pool slowly during the pool delete | `down.sh` drains user nodes first (pool delete 22–24 s) |
+| `down.sh` destroyed the cluster but the state save failed (401) | The Cloud Shell token expired mid-destroy | Follow the recovery steps `down.sh` prints (`force-unlock`, `state push errored.tfstate`); `down.sh` fails unless the state is empty |
+| `uptime.sh` prints UNKNOWN | It could not check (for example an expired login) | Sign in again; it reports "nothing is billing" only on Azure's own not-found answer |
+| `canary-watch.sh` finished at once | Run before Argo CD applied the commit | It now waits for a new pod-template hash |
+| Grafana through Cloud Shell Web preview breaks | Redirects | Use `./scripts/grafana.sh <your-ip>` |
+| llm pods Pending | The llm pool is off | Start the session with `TF_VAR_enable_llm_pool=true` (or Project 2's `session-up.sh`) |
+| Agent opens no PR; Discord shows a GitHub 403 | Token without Contents: Read and write | Recreate the fine-grained token with Contents and Pull requests: Read and write |
+
+## 22. Testing
+
+| Level | What | Where |
+|---|---|---|
+| Static | `terraform fmt`/`validate`, YAML parse, ShellCheck, CRD schema checks | `validate.yaml` |
+| Alert logic | promtool unit tests for SLO burn rates, canary analysis, cost rules, cost guard and synthetic probes | `gitops/tests/prometheus/` |
+| Policy | 32 Kyverno CLI tests (each policy, pass and fail cases) + signed-images offline cases | `gitops/tests/kyverno*` |
+| Code | 13 unit tests for the AI agent against fake services; doctests for the alert timeline | `tests/sre-agent/`, `scripts/alert_timeline.py` |
+| Live | check scripts with PASS/FAIL output; load, chaos and canary game days | `scripts/` (section 10) |
+
+## 23. Cost
 
 Central India, pay-as-you-go Linux prices (Azure Retail Prices API, Dec 2026):
 
@@ -86,320 +460,29 @@ Central India, pay-as-you-go Linux prices (Azure Retail Prices API, Dec 2026):
 | Apps node, Standard_D4ds_v4 | ₹22.67/h | ₹0 |
 | Load balancer + outbound public IP | ≈ ₹3/h | ₹0 |
 | OS disks (ephemeral, on the VM's local disk) | ₹0 | ₹0 |
-| VNet, subnet, managed identity | ₹0 | ₹0 |
+| VNet, subnet, managed identities | ₹0 | ₹0 |
 | Terraform state + Cloud Shell file share | a few ₹ per month | a few ₹ per month |
 | **Total** | **≈ ₹37/hour** | **≈ ₹0** |
+| With the llm node pool (+1 × D4ds_v4) | ≈ ₹60/hour | ₹0 |
 
-Deliberately avoided: ACR (₹460+/month idle, images go to GHCR instead), Log Analytics (₹299/GB, replaced by in-cluster Prometheus/Loki), persistent disks for metrics/logs.
+A typical 3-hour session costs about ₹110 (₹180 with the llm pool). Guard rails: a monthly Azure budget with alerts at 50/80/100% and forecast (created in the portal, listed by `azure-audit.sh`), `uptime.sh`, and the `ClusterUpTooLong` alert every hour after 2 hours. Deliberately avoided: ACR (₹460+/month idle; images go to GHCR), Log Analytics (₹299/GB; replaced by in-cluster Prometheus and Loki), persistent disks for metrics and logs.
 
-## Run it
+## 24. Future improvements
 
-Prerequisites: an Azure subscription, Azure Cloud Shell (has Terraform, kubectl, Helm, kubelogin), the state storage account from [`infra/terraform/persistent/versions.tf`](infra/terraform/persistent/versions.tf).
+- **Backup and restore with Velero** (needs a storage account for backups; nothing stateful runs today).
+- **Autoscaling and right-sizing**: cluster autoscaler and requests from measured usage (OpenCost shows 65% idle).
+- **Higher availability**: more than one node per pool, zones, and a paid AKS tier with an uptime SLA.
+- **Egress control**: FQDN-based egress for the platform namespaces (AKS Advanced Container Networking Services, paid).
+- **Private API server** and Azure Policy for AKS.
+- **A latency check in the canary analysis**, so a slow release is stopped by Argo Rollouts before the synthetic probe and the agent are needed.
+- **Digest pinning for the remaining third-party images** in this repository (`python`, `curlimages/curl`, `grafana/k6` are pinned by tag).
+- **Dashboard screenshots** captured during the next live session.
 
-```bash
-# once: persistent layer (free)
-source scripts/env.sh
-terraform -chdir=infra/terraform/persistent init && terraform -chdir=infra/terraform/persistent apply
+## 25. Links
 
-# every session
-./scripts/up.sh                 # AKS + Argo CD + all apps (~12 min)
-./scripts/grafana.sh <your-ip>  # temporary Grafana address, reachable only from your IP
-./scripts/grafana.sh off
-./scripts/uptime.sh             # is the cluster billing, and for how long; warns after 2 hours, says UNKNOWN if it cannot check
-./scripts/alert-timeline.sh 6h  # when each alert fired and resolved (for postmortems)
-./scripts/netpol-check.sh       # NetworkPolicies: allowed paths work, everything else is blocked
-./scripts/policy-report.sh      # Kyverno: which workloads break which admission policy
-./scripts/policy-enforce-check.sh  # Kyverno: bad pods refused in all 4 managed namespaces
-./scripts/appproject-check.sh   # Argo CD: workload apps confined to demo/llm; a probe aimed at kube-system is rejected
-./scripts/deadman-check.sh      # dead-man's switch: Watchdog reaches healthchecks.io and the check is up
-./scripts/canary-check.sh       # Argo Rollouts: controller up, podinfo Rollout stable, analysis query has data
-./scripts/canary-watch.sh       # follow a canary release until it finishes or rolls back
-./scripts/cost-check.sh         # OpenCost: node prices match the Azure list price, cost per namespace adds up
-./scripts/grafana-azure-check.sh   # Workload Identity: Grafana -> Azure Monitor without a secret
-./scripts/azure-audit.sh > azure-audit.txt   # read-only Azure review, IDs masked
-./scripts/down.sh               # drain user nodes, destroy the cluster, verify the state is empty; billing stops
-```
-
-### Canary releases with automatic rollback
-
-podinfo is released by **Argo Rollouts** (`gitops/manifests/podinfo-rollout/`): every change to its
-pod template in Git goes out as a canary, 25% → 50% → 75% → 100% of the 4 pods with pauses in between.
-In the background, an `AnalysisTemplate` asks Prometheus for the 5xx ratio of the **canary pods only**;
-above 1% twice in a row, Argo Rollouts aborts and moves all traffic back to the stable version by itself.
-The query is unit-tested with promtool in CI (`gitops/tests/prometheus/canary-analysis-test.yaml`).
-
-**Measured on 26 Dec 2026:** bad release → canary 5xx at 9.5% and 14.4% → aborted automatically about
-2 minutes after the first canary pod took traffic (1 of 4 pods exposed, no human action). Good release →
-all steps passed in 7 minutes, analysis `Successful`, new version promoted to stable.
-
-```bash
-./scripts/canary-check.sh                                   # all PASS before starting
-# Bad release: the new version fails part of its requests (podinfo's built-in random errors)
-sed -i 's/error: false   # canary/error: true   # canary/' gitops/apps/podinfo.yaml
-git commit -qam "game day: bad podinfo release" && git push -q
-./scripts/canary-watch.sh                                   # expect: analysis Failed, rolled back automatically
-git revert --no-edit HEAD && git push -q                    # back to the stable version
-# Good release: a harmless change passes every step
-sed -i 's/message: ""    # canary/message: "canary v2"    # canary/' gitops/apps/podinfo.yaml
-git commit -qam "game day: good podinfo release" && git push -q
-./scripts/canary-watch.sh                                   # expect: Release finished (about 7 min)
-git revert --no-edit HEAD && git push -q
-```
-
-### Cost per namespace (OpenCost)
-
-**OpenCost** (`gitops/apps/opencost.yaml`) turns the platform's own Prometheus data into money: each
-container costs what it is allocated (the larger of its request and its usage) times its node's price.
-The Grafana dashboard **Cost per namespace (OpenCost, INR)** shows the cluster's hourly cost, the 30-day
-cost if left on, cost per namespace, and the idle share (nodes paid for but not allocated).
-
-No Azure credentials are involved. OpenCost's accurate Azure pricing needs a service principal with
-Rate Card access, so `gitops/values/opencost.yaml` uses custom pricing instead, filled from Azure's
-public Retail Prices API (Central India, Linux pay-as-you-go: D2ds_v4 ₹11.33/h, D4ds_v4 ₹22.67/h) and
-split into ₹3.6895 per vCPU-hour and ₹0.49452 per GiB-hour.
-
-**Measured on 26 Dec 2026:** the cluster costs ₹33.69/h for its nodes (within 1% of the list prices;
-OpenCost prices the memory a node reports, slightly below the VM's advertised size). Only ₹11.78/h is
-allocated to workloads (kube-system ₹6.07, observability ₹2.78, kyverno ₹1.23, argocd ₹0.93, demo ₹0.60),
-so about **65% is idle**: the cost of one node per pool. A production cluster would autoscale and
-right-size requests. The cost rules are unit-tested with promtool
-(`gitops/tests/prometheus/cost-allocation-test.yaml`). Not included: load balancer, public IP, egress.
-
-### Load test (k6)
-
-How much traffic does podinfo handle inside its SLO? `scripts/loadtest.sh` runs
-[k6](https://k6.io) as a one-off Job in `demo` (`loadtest/k6-job.yaml`, script `loadtest/k6-script.js`):
-one stage per target rate (50, 100, 200, 400, 800 req/s by default, 2 minutes each, constant arrival rate so
-a slow server cannot hide by slowing the client down). Each stage is judged against the SLOs themselves, as the
-client sees them: 99% of requests under 250 ms, under 0.5% failed, and no dropped requests. The script prints k6's view (client side),
-Prometheus' view of the same windows (server side, the metric the SLO rules use, plus podinfo's CPU), the
-highest rate that passed, and any alert that fired. The k6 pod passes every Kyverno policy (tested in CI) and
-its NetworkPolicy allows only podinfo.
-
-```bash
-STAGES=50,100 STAGE_SECONDS=60 ./scripts/loadtest.sh   # quick check (~3 min)
-./scripts/loadtest.sh                                  # full run (~11 min)
-```
-
-Heavy stages may trip the latency burn-rate alerts in Discord: that is the SLO noticing the overload.
-
-**Measured on 26 Dec 2026** (4 podinfo pods, one D4ds_v4 apps node shared with k6): every stage from
-50 to **3200 req/s passed** with 0 failed requests (p95 3.2 ms at 3200 req/s, podinfo using 0.86 CPU cores).
-At 6400 req/s the stage failed, but on k6's side, not podinfo's: k6 could not send 2.9% of the requests
-(dropped) and its own p95 rose to 69 ms, while Prometheus showed podinfo serving 6210 req/s with every
-request under 250 ms and 1.19 cores used. So podinfo's limit is above 6200 req/s on this node; one k6 pod
-(500m CPU requested, 400 VUs) on the same node is the bottleneck first. Finding the real ceiling would need
-k6 on its own node or several k6 pods. 856,000+ requests across the three runs, none failed.
-
-### Chaos experiments (Chaos Mesh)
-
-[Chaos Mesh](https://chaos-mesh.org) 2.8.10 (`gitops/apps/chaos-mesh.yaml`) injects faults on purpose, to
-check that the platform behaves as the SLOs promise. Its blast radius is kept small: only namespaces with
-the annotation `chaos-mesh.org/inject=enabled` can be targeted, and only `demo` has it (set by the podinfo
-Application); the dashboard, which could create chaos, is not installed. `scripts/chaos.sh` runs an
-experiment from `chaos/` in the middle of a k6 run (50 req/s: 100 s baseline, 100 s with the fault, 100 s
-recovery) and gives a verdict:
-
-| Experiment | Fault | PASS when |
-|---|---|---|
-| `pod-kill` | kill 1 of the 4 podinfo pods, no grace period | the replacement pod is Ready and under 0.5% of requests failed during the fault (availability SLO) |
-| `network-delay` | +300 ms on everything one pod sends, for 90 s, then removed by Chaos Mesh | k6 sees more requests over 250 ms than in the baseline, the synthetic-probe alert fires, Chaos Mesh removes the fault, and the recovery stage is back inside the SLO |
-
-```bash
-./scripts/chaos.sh pod-kill        # ~6 min
-./scripts/chaos.sh network-delay   # ~6 min
-```
-
-**First live run, 27 Dec 2026:** `pod-kill` killed one pod during 50 req/s and **0 of 5,001 requests failed**
-(the other 3 pods kept serving). `network-delay` was injected and removed by Chaos Mesh as planned; k6's p99
-during the fault was **300.6 ms**, while Prometheus still showed **100% of requests under 250 ms**. That is a
-real blind spot: podinfo times its own handler, so network delay never reaches the server-side SLI, and only a
-client-side or ingress measurement (here k6) sees it. Fewer requests were slow than the expected 1 in 4: most
-likely because k6 keeps connections open, the Service balances per connection, and a virtual user stuck on the
-slow pod gets fewer requests. That first run also showed two flaws in my verdicts, fixed since: they used p95
-instead of the SLO's own 99%-under-250 ms test, and pod recovery was read from the Rollout's cached count.
-
-**Second run with the fixed verdicts (same night): both PASS.** `pod-kill`: the replacement pod was Ready
-**13 s** after the kill and **0 of 5,001** requests failed. `network-delay`: during the fault only **88.48%**
-of requests finished under 250 ms as k6 saw them (the latency SLO needs 99%), while Prometheus reported
-**100%**; the recovery stage was back at 100%. How many requests are hit varies by run (about 1-5% the
-first time, 11.5% the second), because it depends on how many open connections land on the delayed pod.
-The fix for the blind spot is to measure latency where users are, for example at an ingress or with a
-synthetic probe, and alert on that as well. Experiments are validated against the
-Chaos Mesh CRD schemas before use. The chart generates its own TLS certificates on every render, so the
-Application ignores differences in those Secrets and webhook CA bundles (otherwise Argo CD would replace
-them on every refresh).
-
-### Synthetic probe (client-side latency)
-
-The game day above showed that the latency SLO cannot see network problems. Synthetic probes now measure
-podinfo from outside its pods with [blackbox_exporter](https://github.com/prometheus/blackbox_exporter)
-(`gitops/apps/blackbox-exporter.yaml`), so the time includes DNS, connect and network:
-
-- **through the Service** every 5 s, as a new user would arrive (`gitops/manifests/slo/synthetic-probe.yaml`);
-- **to each ready pod directly** every 5 s (`synthetic-probe-pods.yaml`, a ScrapeConfig with pod discovery).
-
-`PodinfoSyntheticLatencyHigh` pages via Discord, naming the pod, when fewer than 90% of a pod's probes in the
-last minute succeeded under 250 ms, for 30 s (`synthetic-probe-rules.yaml`). With 12 samples a minute a
-burn-rate alert over hours is not meaningful, so this is a direct symptom alert.
-
-**Why per pod (measured 27 Dec 2026):** the first version alerted on the Service probe alone. In a live
-`chaos.sh network-delay` run k6 saw 7.6% of requests over 250 ms, but the Service probe reached the one
-delayed pod (of 4) only **once in 18 probes**; its worst minute was 92% good and the alert stayed silent.
-Sampling through a Service is too weak to catch a single bad replica. promtool tests replay that run: the
-per-pod alert fires 35 s into the fault and resolves 50 s after it ends, while the Service probe stays at
-91.7% (`gitops/tests/prometheus/synthetic-probe-test.yaml`). `chaos.sh network-delay` checks that it fired.
-
-**Verified live 27 Dec 2026:** in a new `chaos.sh network-delay` run k6 saw 84.06% of requests under 250 ms
-during the fault while the server-side SLI still showed 100%. The probe sent straight to the delayed pod
-measured **0%** under 250 ms, `PodinfoSyntheticLatencyHigh` fired and went to Discord, and the verdict was
-PASS. The Service-level probe reached 42% this time against 92% in the earlier run: how often it hits the
-bad pod is luck, which is why the alert is per pod.
-
-### AI incident agent (sre-agent)
-
-When a critical SLO alert fires, Alertmanager also sends it to `sre-agent` (`gitops/manifests/sre-agent`,
-Python standard library only, on the official python image). The agent:
-
-1. **gathers evidence, read-only:** Prometheus (5xx share and latency per pod, synthetic probes, restarts),
-   pods and warning events in `demo` (a Role with `get`/`list` on pods and events, nothing else), error log
-   lines from Loki, and GitOps commits from the last 90 minutes;
-2. **asks Project 2's self-hosted LLM** ([llm-platform-k8s](https://github.com/ved2278/llm-platform-k8s):
-   LiteLLM in front of llama.cpp with Qwen2.5-1.5B on CPU) for a four-part diagnosis: summary, likely cause,
-   evidence, next step. No data leaves the cluster for this;
-3. **posts the diagnosis to Discord**;
-4. **proposes a fix as a pull request** when a fixed playbook matches: a commit to podinfo's GitOps files in
-   the last 90 minutes is reverted on a new branch, and a human reviews and merges it.
-
-Guardrails: the LLM only writes text. A PR's content comes from Git history alone (the files as they were
-before the suspect commit), only files under `gitops/apps/podinfo.yaml` and `gitops/manifests/podinfo-rollout/`
-may change, nothing is reverted if a later commit touched the same file, and log lines are passed to the
-model marked as untrusted data. Without the llm pool the agent still posts the raw evidence; without a
-GitHub token it only diagnoses. Its NetworkPolicies allow only Alertmanager in, and out only DNS, Prometheus,
-Loki, LiteLLM and HTTPS to public addresses (GitHub, Discord, the AKS API). Kyverno's policies now cover
-its namespace too. 13 unit tests run it against fake Prometheus, Loki, Kubernetes, GitHub, LLM and Discord
-servers in CI (`tests/sre-agent/test_agent.py`). The first live run (27 Dec 2026) diagnosed both latency alerts within 3 minutes but showed two flaws, fixed since: it diagnosed once per pod instead of once per alert, and it did not log GitHub's reason for refusing (a token without Contents: Read and write).
-
-**Verified live 27 Dec 2026 (full demo):** a "bad release" commit turned on podinfo's random delay
-(every request waits 0-4 s). The canary's analysis checks only 5xx errors, so it started promoting it.
-Timeline: canary pod up 12:44:36, `PodinfoSyntheticLatencyHigh` fired 12:45:10 (the per-pod probe caught
-the single canary pod), the agent started 12:45:38 and opened
-[PR #26](https://github.com/ved2278/aks-sre-platform/pull/26) at **12:46:13**, about 2 minutes after the bad
-version appeared. The PR removed exactly the one bad line and restored `podinfo.yaml` byte for byte.
-After it was merged the Rollout went back to Healthy and the alert cleared within about 2 minutes. One
-diagnosis, one Discord message, one PR; no human involved until the review.
-
-```bash
-# once: a fine-grained GitHub token for ved2278/aks-sre-platform only (Contents and Pull requests: read and write)
-read -rsp "GitHub token: " T; echo; printf '%s' "$T" > ~/.secrets/github-agent-token; unset T; chmod 600 ~/.secrets/github-agent-token
-~/projects/llm-platform-k8s/scripts/session-up.sh   # cluster + llm pool (~Rs 60/hour)
-./scripts/agent-check.sh                           # TEST alert: diagnosis to Discord, never a PR
-```
-
-### Signed images (supply chain)
-
-Our own images can only run if our own CI signed them. Project 2's
-[rag-api workflow](https://github.com/ved2278/llm-platform-k8s/blob/main/.github/workflows/rag-api.yaml) tests,
-builds, scans with Trivy (fails on fixable HIGH/CRITICAL), pushes to GHCR and signs the image keyless with
-cosign, using GitHub's OIDC identity (no stored keys or secrets). Kyverno's
-`require-signed-images` ImageValidatingPolicy (`gitops/manifests/kyverno-policies/`) then checks every pod in
-the managed namespaces: an image under `ghcr.io/ved2278/` must be referenced by digest and carry a signature
-from that workflow on `main`, recorded in the public Rekor log, or the pod is refused. Deploys are pull
-requests too: after signing, the workflow opens a PR that pins the new digest in Git, and Argo CD rolls it
-out once a human merges it, so CI never holds cluster credentials. Third-party images are pinned by digest.
-CI checks the policy offline (third-party image not matched, our image by tag refused) and against the
-Kyverno CRD schema; `scripts/signed-images-check.sh` tests it live with server-side dry runs: the signed
-image admitted, an unsigned image and an image by tag denied, a third-party image admitted.
-
-**Verified live 27 Dec 2026:** the CI run built, scanned, signed and opened deploy PR #5 by itself; after the
-merge Argo CD rolled out `rag-api@sha256:25850efb…` and Kyverno admitted it after checking the signature.
-`signed-images-check.sh`: **6/6**, including an unsigned image pushed under our name being refused with
-"must be signed by the llm-platform-k8s rag-api workflow on main".
-
-### Cost guard
-
-The cluster bills about ₹37/hour while it exists. A forgotten session on 26 Dec 2026 ran 7.5 hours idle
-(about ₹275), and `uptime.sh` only warns when someone runs it. So the cluster now warns about itself:
-the `ClusterUpTooLong` alert (`gitops/manifests/slo/cost-guard-rules.yaml`) fires once the oldest node is
-2 hours old and goes to Discord **every hour** until `down.sh` runs. It can only fire while the cluster
-exists, which is exactly when it costs money. promtool tests prove it stays quiet at 1 h 59 min and fires at
-2 h 1 min (`gitops/tests/prometheus/cost-guard-test.yaml`).
-
-### Dead-man's switch (optional, free)
-
-Discord only hears about alerts that fire. If Prometheus or Alertmanager itself dies, nothing fires.
-The always-firing `Watchdog` alert is therefore routed to a [healthchecks.io](https://healthchecks.io) check
-(`gitops/manifests/slo/deadman-alertmanagerconfig.yaml`) about every 5 minutes; when the pings stop,
-healthchecks.io emails you. `down.sh` pauses the check before a planned teardown, and the first ping
-after `up.sh` resumes it. Without the files below, `up.sh` skips it and Alertmanager runs unchanged.
-
-1. On healthchecks.io (free plan) add a check with **Period 5 minutes** and **Grace 5 minutes**.
-2. Under project **Settings → API Access**, create a **read-write** API key (used only to pause, resume-check and read status).
-3. In Cloud Shell, store both without echoing them (never in Git):
-   ```bash
-   mkdir -p ~/.secrets && chmod 700 ~/.secrets
-   read -rsp "Ping URL (https://hc-ping.com/<uuid>): " U; echo; printf '%s' "$U" > ~/.secrets/healthchecks-ping-url; unset U
-   read -rsp "API key: " K; echo; printf '%s' "$K" > ~/.secrets/healthchecks-api-key; unset K
-   chmod 600 ~/.secrets/healthchecks-*
-   ```
-
-## Repository layout
-
-```
-infra/terraform/persistent   VNet, subnet, control-plane identity (kept)
-infra/terraform/ephemeral    AKS cluster + node pools (created/destroyed per session)
-gitops/root-app.yaml         Argo CD app-of-apps entry point
-gitops/apps/                 One Argo CD Application per component
-gitops/values/               Helm values (Prometheus stack, Loki, Alloy)
-gitops/manifests/            SLO rules, Grafana dashboard, synthetic traffic
-loadtest/                    k6 load-test script and Job (run by scripts/loadtest.sh)
-chaos/                       Chaos Mesh experiments (run by scripts/chaos.sh)
-tests/sre-agent/             unit tests for the AI incident agent (gitops/manifests/sre-agent)
-docs/runbooks/               Alert runbooks
-docs/postmortems/            Incident write-ups
-scripts/                     up / down / env / grafana / aks-token / alert-secret / uptime / alert-timeline / netpol-check / policy-report / policy-enforce-check / appproject-check / deadman-* / canary-* / cost-check / loadtest / chaos / agent-* / grafana-azure-* / azure-audit
-.github/workflows/           validate: terraform fmt + validate, YAML, promtool
-```
-
-## Problems solved along the way
-
-- **Loki CrashLoopBackOff**: with persistence disabled, the chart mounted no writable data path and Loki exited on start. Fixed by an `emptyDir` at `/var/loki`, shipped as a Git commit and rolled out by Argo CD.
-- **Cloud Shell token timeouts** for the AKS sign-in audience: added `scripts/aks-token.sh` (retry before kubectl) to `up.sh`.
-- **Grafana behind Cloud Shell Web preview** breaks on redirects: replaced with `scripts/grafana.sh`, a temporary LoadBalancer restricted to one source IP.
-- **Quota**: the trial subscription has 0 vCPU quota for Dv5/Dsv5 and ARM families; chose Dv4 sizes at the same price.
-- **Teardown took 25 minutes**: AKS drained the apps node pool slowly during the pool delete (20 min 22 s and 20 min 26 s). A manual `kubectl drain` proved Kyverno was not blocking evictions (the only wait was AKS's own metrics-server PodDisruptionBudget). `down.sh` now drains user nodes first: pool delete **22–24 s**, whole teardown about 6.5 min, verified in 3 sessions on 25 Dec 2026.
-- **`uptime.sh` said "nothing is billing" while the cluster ran**: it treated every `az` error (an expired Cloud Shell login, a missing field) as "not found". Now only Azure's own not-found answer counts; anything else prints UNKNOWN and exits 2. Verified live: correct age while up, exit 0 after teardown, login hint when signed out.
-- **`canary-watch.sh` reported "Release finished" for a release that had not started**: it was run right after the push, before Argo CD applied the commit, so it saw the old version Healthy and exited. It now waits for a new pod-template hash and only reports success when the stable version has changed.
-- **Destroy succeeded but the state save failed (401)**: the Cloud Shell token expired mid-destroy, leaving a stale lock and 7 deleted resources in state. Recovered with `force-unlock` + `state push errored.tfstate`; `down.sh` now refreshes the token first, prints the recovery steps if the save fails, and fails unless the state is empty.
-
-## Roadmap
-
-- [x] Terraform foundation, remote state, one-command lifecycle
-- [x] Argo CD GitOps, observability stack
-- [x] SLOs, burn-rate alerts, dashboard, runbook, incident + postmortem
-- [x] Optional llm node pool and Argo CD app for [llm-platform-k8s](https://github.com/ved2278/llm-platform-k8s) (Project 2)
-- [x] Validation CI: terraform fmt/validate, YAML, promtool on every push
-- [x] Game-day safety: injected faults stop automatically after `FAULT_MINUTES` (postmortem action 2)
-- [x] Uptime reminder: `scripts/uptime.sh` warns after 2 hours (postmortem action 5)
-- [x] Alert notifications: critical SLO alerts to a **Discord webhook**, verified live (2 sent, 0 failed) after Gmail SMTP was rejected (postmortem action 1)
-- [x] Alert timeline: `scripts/alert-timeline.sh` prints exact firing start/end times from Prometheus (postmortem action 3)
-- [x] Default-deny NetworkPolicies for `demo` (and `llm` in llm-platform-k8s) with explicit allow rules; `scripts/netpol-check.sh` tests allowed and blocked paths. **Verified live 24 Dec 2026:** allowed path 200, all 5 intruder paths refused, Prometheus targets still up, RAG eval unchanged
-- [x] Ingress lockdown for `observability` and `argocd` (`gitops/manifests/platform-netpol/`): only same-namespace traffic, the operator webhook, the API server proxy (konnectivity) to Prometheus/Alertmanager and external Grafana (one /32) get in; the Argo CD chart's own allow-all policy for argocd-server is turned off; egress stays open because Prometheus, Alloy, Alertmanager and Argo CD need the API server, GitHub and Discord. **Verified live 24 Dec 2026:** `netpol-check.sh` 11/11 (intruders blocked from Prometheus, Grafana and Argo CD; API server proxy and external Grafana still work), all 20 scrape targets up, all platform apps Healthy. Two gaps were found and fixed during that run: the API server proxy was blocked at first, and the Argo CD chart's own allow-all policy left argocd-server open
-- [x] **Kyverno** admission policies (`gitops/manifests/kyverno-policies/`): no privileged containers, no host namespaces, CPU/memory requests required, no `:latest` or untagged images, run as non-root. kube-system (managed by AKS) is excluded; node-exporter has a documented PolicyException for host namespaces. 24 Kyverno CLI tests run in CI. **First live run, 24 Dec 2026:** all 5 policies Ready; outside kube-system the baseline was 13 workloads without CPU/memory requests (Argo CD, Prometheus stack, Loki) and 6 running as root (podinfo, Alloy, 4 llm services). Requests are now set for every Argo CD and observability container. **Re-run live, 24 Dec 2026:** 0 workloads fail require-requests or host-namespaces (node-exporter covered by its exception); only the 6 run-as-root workloads remain. podinfo (uid 100) and Alloy (uid 473) now run as their images' own users with all capabilities dropped, and the 4 llm services as uid 1000 (llm-platform-k8s). **Verified live 24 Dec 2026:** `policy-report.sh` shows **0 workloads failing any policy** outside kube-system; Alloy still ships logs from every namespace to Loki; RAG eval unchanged (source hit rate 0.917). **Enforce in `demo` and `llm`**, verified live 25 Dec 2026 (`policy-enforce-check.sh` 4/4, netpol-check 11/11 with compliant probe pods). Extended to **`observability` and `argocd`** after giving the chart hook Jobs (kube-prometheus-stack certgen, Argo CD redis-secret-init) requests; only `default` and the AKS-managed kube-system stay in Audit. **Verified live 25 Dec 2026:** `policy-enforce-check.sh` 6/6, and a forced re-sync of kube-prometheus-stack re-ran its certgen hook Job under Enforce: pod created, Job completed, app Synced/Healthy Migrated from the deprecated `ClusterPolicy` API to CEL-based **`ValidatingPolicy`** (`policies.kyverno.io/v1`): each policy denies in the 4 managed namespaces through a namespaceSelector; the node-exporter exception is a `policies.kyverno.io` PolicyException; 22 CLI tests. **Migration verified live 25 Dec 2026:** 5 ValidatingPolicies Ready, old ClusterPolicies pruned by Argo CD, node-exporter DaemonSet 2/2 under its new exception, `policy-enforce-check.sh` 6/6, policy report clean, netpol-check 11/11
-- [x] **Workload Identity in use:** Grafana reads Azure Monitor metrics with no stored secret. Terraform (ephemeral layer) creates a user-assigned identity, a federated credential for `system:serviceaccount:observability:kps-grafana`, and a read-only **Monitoring Reader** role on the cluster resource group; the client and subscription IDs go into a Secret at session start (`scripts/grafana-azure-secret.sh`), never into Git. `scripts/grafana-azure-check.sh` reads the pod spec and queries through Grafana. **Verified live 25 Dec 2026:** webhook-projected token (`azure-identity-token`, `AZURE_FEDERATED_TOKEN_FILE`), no client secret anywhere in the pod spec, Azure Monitor and Resource Graph connected, and a real AKS node-CPU query returned data (4 points, 23%). No Log Analytics workspace is created on purpose (cost)
-- [x] **GitHub Actions → Azure with OIDC** (`.github/workflows/drift.yaml`): a daily, read-only `terraform plan` of the persistent layer fails the run if Azure has drifted from the code. GitHub's short-lived token is trusted through a federated credential (`main` branch only; the subject includes GitHub's numeric owner and repo IDs, so a recreated repo with the same name is not trusted); the identity has Reader on the two resource groups and Storage Blob Data Reader on the state container, and plans with `-lock=false`, so it can never change anything. The IDs are GitHub repository variables set by `scripts/github-oidc-setup.sh`. **Verified live 25 Dec 2026:** the run signs in with no secret, reads the state over Entra ID and reports "No drift". Two lessons: GitHub's OIDC subject now includes numeric owner/repo IDs (`repo:owner@id/repo@id:ref:…`), and the Terraform azurerm backend retries a rejected token silently, so the workflow runs `azure/login` plus an access check first to surface errors such as `AADSTS700213`
-- [x] **Least-privilege Argo CD project** (`gitops/apps/project-workloads.yaml`): podinfo, traffic and llm-platform may only pull from their 3 sources, deploy into `demo`/`llm` and create no cluster-scoped object but their Namespace. **Verified live 25 Dec 2026:** `appproject-check.sh` 5/5; a probe Application aimed at kube-system was rejected (`InvalidSpecError`)
-- [x] **Dead-man's switch** (`gitops/manifests/slo/deadman-alertmanagerconfig.yaml`): the always-firing Watchdog alert pings healthchecks.io every 5 minutes, so a dead Prometheus or Alertmanager is noticed; `down.sh` pauses the check. **Verified live 25 Dec 2026:** `deadman-check.sh` 5/5 (operator merged the route, 0 failed webhooks, check up), then paused after teardown with no false alarm
-- [x] **Safe teardown**: `down.sh` pre-drains, checks the state is empty and explains recovery; `uptime.sh` never reports "nothing is billing" when it cannot check (see Problems solved)
-- [ ] Egress NetworkPolicies for `observability`/`argocd`: deferred on purpose. They need Discord, healthchecks.io, Azure and GitHub, and plain NetworkPolicy can only allow IP ranges, so the rule would be "443 anywhere" (little gain, real risk to scraping). Domain-based (FQDN) egress on AKS needs Advanced Container Networking Services, a paid per-node-hour add-on
-- [x] **Secure CI/CD for workloads** (see "Signed images" above): Trivy + cosign keyless signing in Project 2's CI, Kyverno refuses our images unless that workflow signed them, deploys are digest PRs from CI (no cluster credentials in CI). **Verified live 27 Dec 2026:** deploy PR #5 opened by CI, signed image admitted, unsigned image refused, `signed-images-check.sh` 6/6
-- [x] **Argo Rollouts canary with SLO-based automatic rollback** (see "Canary releases" above). **Verified live 26 Dec 2026:** a bad release (podinfo random errors) measured 9.5% and 14.4% 5xx on the canary pod and was rolled back automatically after about 2 minutes with 1 of 4 pods exposed; a good release passed 25% → 50% → 75% → 100% in 7 minutes and was promoted (analysis Successful)
-- [x] **k6 load test against the SLO** (see "Load test" above). **Verified live 26 Dec 2026:** 50 → 3200 req/s all inside the SLO with 0 failures (p95 3.2 ms); at 6400 req/s podinfo served 6210 req/s under 250 ms and the load generator itself became the bottleneck. Three script bugs found on the way and fixed (empty Job manifest with default settings, invalid k6 VU config above 4000 req/s, Prometheus window spilling into the previous stage)
-- [x] **Chaos Mesh game days** (see "Chaos experiments" above). **Verified live 27 Dec 2026:** pod-kill PASS (replacement Ready in 13 s, 0 of 5,001 requests failed); network-delay PASS (client saw 88.48% under 250 ms, below the 99% SLO, while the server-side SLI showed 100%: a monitoring gap found by the game day)
-- [x] **Synthetic probe closing the game-day gap** (see "Synthetic probe" above). First live run showed a Service-level probe misses one bad pod (1 slow probe in 18). Now every pod is probed. **Verified live 27 Dec 2026:** the delayed pod measured 0% under 250 ms and `PodinfoSyntheticLatencyHigh` fired to Discord while the server-side SLI showed 100%
-- [ ] Velero backup/restore
-- [x] **OpenCost cost per namespace** (see "Cost per namespace" above). **Verified live 26 Dec 2026:** `cost-check.sh` 5/5; node prices within 1% of the Azure list price (D4ds_v4 ₹22.48/h, D2ds_v4 ₹11.21/h); cluster ₹33.69/h, of which ₹11.78/h allocated and **₹21.91/h (65%) idle**
-- [x] **AI incident agent** (see "AI incident agent" above). **Verified live 27 Dec 2026:** caught a slow canary release and opened a correct revert PR (#26) about 2 minutes after the bad version appeared; merged by a human, service recovered
+- Repository: https://github.com/ved2278/aks-sre-platform
+- Project 2 (LLM and RAG platform on this cluster): https://github.com/ved2278/llm-platform-k8s
+- Live demo: none permanent (the cluster is created per session to keep the cost at ₹0 when idle)
 
 ---
 Built by **Ved Prakash** · [GitHub](https://github.com/ved2278) · [Portfolio](https://ved2278.github.io/ved-portfolio) · [LinkedIn](https://linkedin.com/in/ved2278)

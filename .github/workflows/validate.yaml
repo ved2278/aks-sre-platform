@@ -44,8 +44,12 @@ jobs:
       - name: Signed-images policy (offline cases; signature checks themselves run on the cluster)
         run: |
           P=gitops/manifests/kyverno-policies/require-signed-images.yaml; T=gitops/tests/kyverno-images
-          /tmp/kyverno apply $P --resource $T/namespace.yaml --resource $T/third-party.yaml | grep -q "pass: 1, fail: 0" && echo "third-party image: not matched (pass)"
-          /tmp/kyverno apply $P --resource $T/namespace.yaml --resource $T/ours-by-tag.yaml | grep -q "does not have a digest" && echo "our image by tag: refused (pass)"
+          out=$(/tmp/kyverno apply $P --resource $T/namespace.yaml --resource $T/third-party.yaml 2>&1 || true)
+          grep -q "pass: 1, fail: 0" <<<"$out" || { echo "$out"; echo "FAIL: third-party image"; exit 1; }
+          echo "third-party image: not matched (pass)"
+          out=$(/tmp/kyverno apply $P --resource $T/namespace.yaml --resource $T/ours-by-tag.yaml 2>&1 || true)
+          grep -q "does not have a digest" <<<"$out" || { echo "$out"; echo "FAIL: our image by tag"; exit 1; }
+          echo "our image by tag: refused (pass)"
       - name: Kyverno policies match the Kyverno 1.19.2 CRDs
         run: |
           python3 -m pip install -q --break-system-packages jsonschema
@@ -55,11 +59,14 @@ jobs:
       - name: Extract Prometheus rules from PrometheusRule objects
         run: python3 .github/scripts/extract_rules.py gitops/manifests /tmp/rules
       - name: promtool check rules
-        run: docker run --rm -v /tmp/rules:/rules --entrypoint promtool prom/prometheus:v3.0.1 check rules $(cd /tmp/rules && ls | sed 's#^#/rules/#')
+        run: |
+          files=(); for f in /tmp/rules/*.yaml; do files+=("/rules/${f##*/}"); done
+          docker run --rm -v /tmp/rules:/rules --entrypoint promtool prom/prometheus:v3.0.1 check rules "${files[@]}"
       - name: promtool unit tests (SLO alerts fire, and stay quiet when healthy)
         run: |
           cp gitops/tests/prometheus/*-test.yaml /tmp/rules/
-          docker run --rm -v /tmp/rules:/rules -w /rules --entrypoint promtool prom/prometheus:v3.0.1 test rules $(cd /tmp/rules && ls *-test.yaml)
+          tests=(); for f in /tmp/rules/*-test.yaml; do tests+=("${f##*/}"); done
+          docker run --rm -v /tmp/rules:/rules -w /rules --entrypoint promtool prom/prometheus:v3.0.1 test rules "${tests[@]}"
       - name: Chaos experiments match the Chaos Mesh CRDs (chart 2.8.10)
         run: |
           python3 -m pip install -q --break-system-packages jsonschema
